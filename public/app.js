@@ -15,6 +15,9 @@ let feed = { me: {}, members: [], posts: [], admin: false };
 let stream = null, facing = localStorage.getItem("dropin.facing") === "user" ? "user" : "environment";
 let muted = false;   // video sound off: tap the mic. Not remembered, so it never stays off by surprise.
 
+// A small buzz where the phone allows it (Android; iPhones ignore this).
+const buzz = (ms = 12) => { try { navigator.vibrate?.(ms); } catch { /* not allowed */ } };
+
 // ---------- api ----------
 
 async function api(path, opts = {}) {
@@ -33,6 +36,8 @@ async function refresh() {
   $("#badge").classList.toggle("has", n > 0);
   $("#badge").setAttribute("aria-label", n ? `${n} new drop${n === 1 ? "" : "s"}` : "Recent drops");
   if ("setAppBadge" in navigator) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
+  // Get the first new drop ready before the badge is even tapped.
+  if (n && $("#stack").hidden) preload(feed.posts.find((p) => p.unseen));
 }
 
 // ---------- camera ----------
@@ -160,6 +165,7 @@ function record(rec, max, button, done) {
     if (chunks.length) done(new Blob(chunks, { type }));
   };
   rec.start(250);
+  buzz(20);
 }
 
 $("#flipBtn").addEventListener("click", () => { facing = facing === "user" ? "environment" : "user"; localStorage.setItem("dropin.facing", facing); startCamera(); });
@@ -187,6 +193,7 @@ async function send(kind, blob, fields = {}) {
   try {
     const { post } = await api("posts", { method: "POST", body: fd });
     const extra = post.song?.added ? ", and added to the playlist" : post.song?.duplicate ? " (already in the playlist)" : "";
+    buzz([10, 60, 10]);
     say(`Sent to everyone${extra}`, {
       action: { label: "Undo", run: async () => {
         say("Taking it back…", { tone: "busy", ms: 0 });
@@ -198,6 +205,7 @@ async function send(kind, blob, fields = {}) {
     refresh();
     return post;
   } catch (e) {
+    buzz(60);
     say(`Didn't send: ${e.message}`, { tone: "error", action: { label: "Retry", run: () => send(kind, blob, fields) }, ms: 12000 });
     throw e;
   }
@@ -325,12 +333,20 @@ function show() {
   $("#who").innerHTML = `${esc(p.by.mine ? "you" : p.by.name)}<small>${ago(p.created)}</small>`;
   $("#count").textContent = browsing ? "" : `${at + 1} / ${queue.length}`;
 
-  if (p.kind === "photo") stage.innerHTML = `<img src="${esc(p.media)}" alt="">`;
+  if (p.kind === "photo") stage.append(mediaFor(p));
   else if (p.kind === "video") {
-    const v = document.createElement("video");
-    Object.assign(v, { src: p.media, playsInline: true, autoplay: true, controls: false, preload: "auto" });
-    v.setAttribute("playsinline", "");
+    const v = mediaFor(p);
+    v.currentTime = 0;
+    v.autoplay = true;
     stage.append(v);
+    stage.insertAdjacentHTML("beforeend", `<div class="vprog"><i></i></div>`);
+    const bar = $(".vprog i", stage);
+    const step = () => {
+      if (!v.isConnected) return;
+      bar.style.transform = `scaleX(${v.duration ? v.currentTime / v.duration : 0})`;
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
     v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
   } else if (p.kind === "voice") stage.append(voiceCard(p));
   else if (p.kind === "note") stage.innerHTML = `<div class="note-card">${esc(p.text)}</div>`;
@@ -340,7 +356,29 @@ function show() {
   $(".tapzone.prev", stage).onclick = () => { if (at > 0) { at--; show(); } };
   $(".tapzone.next", stage).onclick = () => { at++; show(); };
   talk(p);
+  preload(queue[at + 1]);
   if (p.unseen) postJSON(`posts/${p.id}/seen`, {}).then(({ post }) => { p.unseen = false; Object.assign(p, post); }).catch(() => {});
+}
+
+// The next photo or video starts loading while you look at this one, so a
+// tap forward is instant. One element is kept ready and handed over in show().
+let ready = null;   // { id, el }
+function mediaFor(p) {
+  if (ready?.id === p.id) { const el = ready.el; ready = null; return el; }
+  return makeMedia(p);
+}
+function makeMedia(p) {
+  if (p.kind === "photo") { const i = new Image(); i.alt = ""; i.decoding = "async"; i.src = p.media; return i; }
+  const v = document.createElement("video");
+  Object.assign(v, { src: p.media, playsInline: true, controls: false, preload: "auto" });
+  v.setAttribute("playsinline", "");
+  v.load();
+  return v;
+}
+function preload(p) {
+  if (!p || !p.media || ready?.id === p.id) return;
+  if (p.kind === "photo" || p.kind === "video") ready = { id: p.id, el: makeMedia(p) };
+  else if (p.kind === "voice") fetch(p.media, { credentials: "same-origin" }).catch(() => {});
 }
 
 function talk(p) {

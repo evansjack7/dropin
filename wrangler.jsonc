@@ -26,9 +26,9 @@
   "vars": {
     // Cloudflare Access for dropin.unionunion.org (see README). Not secret.
     "ACCESS_TEAM_DOMAIN": "mandeville.cloudflareaccess.com",
-    "ACCESS_AUD": "",
-    // Can delete any post. Comma separated.
-    "ADMIN_EMAILS": "",
+    "ACCESS_AUD": "6c02fe2c5eab6996ed8bf28bc3540a2878a41a8a4c92e675d88d646c96058964",
+    // Admins (the /admin page) are the secret ADMIN_EMAILS, comma separated,
+    // so the emails stay out of the repo and survive every deploy.
     // Web push: the public half of the VAPID key pair (see README).
     // The private half is the secret VAPID_PRIVATE_KEY.
     "VAPID_PUBLIC_KEY": "",

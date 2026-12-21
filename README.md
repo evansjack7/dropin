@@ -52,18 +52,23 @@ A Cloudflare Worker at **dropin.unionunion.org**:
    - Application: `dropin.unionunion.org`, whole host. Policy *Allow*, include
      *Emails*: your friends' addresses (that list is the group). Session
      duration: 1 month, so phones don't keep asking.
-   - Copy its **Application Audience (AUD) tag** into `ACCESS_AUD` in
-     `wrangler.jsonc` (or send it to Claude).
-   - A second application for `dropin.unionunion.org/pwa` with a *Bypass*
-     policy (include *Everyone*), so phones can fetch the app icon and
-     manifest when installing. It only holds the icons.
+   - Its **Application Audience (AUD) tag** goes in `ACCESS_AUD` in
+     `wrangler.jsonc` (done).
+   - A second application, so phones can fetch the icon and manifest when
+     installing (they ask without your sign-in): Add → Self-hosted, domain
+     `dropin.unionunion.org`, **path `pwa`**; one policy, action **Bypass**,
+     include **Everyone**. It only holds the icons. The service worker and
+     everything else stay behind the first application; they don't need a
+     bypass.
 5. **Notifications**: make a key pair once with
    ```bash
    npx web-push generate-vapid-keys
    ```
    Put the **public** key in `VAPID_PUBLIC_KEY` in `wrangler.jsonc`, and the
    **private** key in a Worker secret `VAPID_PRIVATE_KEY`.
-6. **Admins**: comma-separated emails in `ADMIN_EMAILS` in `wrangler.jsonc`.
+6. **Admins**: a Worker secret `ADMIN_EMAILS` (Settings → Variables and
+   Secrets → Add → type *Secret*), comma-separated, exactly as Access shows
+   them. A secret keeps the emails out of the repo and isn't reset on deploy.
    Admins get **admin** in the settings sheet (tap "dropin"), which opens
    `/admin`: every live drop with who sent it, and delete for drops and
    comments; members, with remove (it stops drops going to them; also take
