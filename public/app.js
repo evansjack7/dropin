@@ -239,23 +239,28 @@ function sheet(html, onOpen) {
 function closeSheet() { $("#sheet").hidden = true; $("#scrim").hidden = true; $("#sheet").innerHTML = ""; }
 $("#scrim").addEventListener("click", closeSheet);
 
-$("#noteBtn").addEventListener("click", () => sheet(`
+$("#noteBtn").addEventListener("click", () => noteSheet());
+const noteSheet = (text = "") => sheet(`
   <h2>A note</h2>
-  <textarea maxlength="1000" placeholder="thinking of you…" aria-label="Note"></textarea>
+  <textarea maxlength="1000" placeholder="thinking of you…" aria-label="Note">${esc(text)}</textarea>
   <div class="btns"><button type="button" class="primary" data-go>send</button><button type="button" data-x>cancel</button></div>`, (s) => {
   const ta = $("textarea", s); ta.focus();
   $("[data-x]", s).onclick = closeSheet;
   $("[data-go]", s).onclick = () => { const text = ta.value.trim(); if (!text) return; closeSheet(); send("note", null, { text }); };
-}));
+});
 
-$("#songBtn").addEventListener("click", () => sheet(`
+$("#songBtn").addEventListener("click", () => songSheet());
+const songSheet = (link = "") => sheet(`
   <h2>A song</h2>
-  <p>Paste a Spotify link. It goes to everyone and into this year's SpotBot playlist.</p>
-  <input type="url" inputmode="url" placeholder="https://open.spotify.com/track/…" aria-label="Spotify link">
+  <p>${link ? "It goes to everyone and into this year's SpotBot playlist." : "Paste a Spotify link. It goes to everyone and into this year's SpotBot playlist."}</p>
+  <input type="url" inputmode="url" placeholder="https://open.spotify.com/track/…" aria-label="Spotify link" value="${esc(link)}">
   <label class="start">start at <input type="text" inputmode="numeric" placeholder="0:00" maxlength="5" aria-label="Start at, minutes and seconds"> <small>optional: the best bit</small></label>
   <div class="btns"><button type="button" class="primary" data-go>send</button><button type="button" data-paste>paste</button><button type="button" data-x>cancel</button></div>`, (s) => {
-  const inp = $("input[type=url]", s); inp.focus();
+  const inp = $("input[type=url]", s);
   const at = $(".start input", s);
+  // Shared in: the link is there already, so the start time is next. Focus
+  // the send button rather than a field, so the keyboard doesn't jump up.
+  if (link) $("[data-go]", s).focus(); else inp.focus();
   $("[data-x]", s).onclick = closeSheet;
   const paste = $("[data-paste]", s);
   if (!navigator.clipboard?.readText) paste.remove();
@@ -269,7 +274,20 @@ $("#songBtn").addEventListener("click", () => sheet(`
     if (m) fields.start = String(Number(m[1] || 0) * 60 + Number(m[2]));
     closeSheet(); send("song", null, fields);
   };
-}));
+});
+
+// Shared from another app (Android: dropin in the share sheet). A Spotify
+// link opens the song sheet ready to send; anything else becomes a note.
+function sharedIn() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has("text") && !q.has("url") && !q.has("title")) return;
+  history.replaceState(null, "", "/");
+  const all = ["url", "text", "title"].map((k) => q.get(k) || "").join(" ");
+  const song = all.match(/https?:\/\/(?:open\.spotify\.com|spotify\.link)\/\S+|spotify:track:\w+/);
+  if (song) return songSheet(song[0]);
+  const text = [q.get("title"), q.get("text"), q.get("url")].filter(Boolean).join("\n").trim();
+  if (text) noteSheet(text.slice(0, 1000));
+}
 
 function nameSheet(first = false) {
   sheet(`
@@ -611,6 +629,7 @@ setInterval(() => { if (!document.hidden) refresh(); }, 30_000);
 (async () => {
   await refresh();
   if (!feed.me.name) nameSheet(true);
+  else sharedIn();
   startCamera();
   if (location.hash === "#stack" && feed.posts.some((p) => p.unseen)) { history.replaceState(null, "", "/"); openStack(); }
 })();
