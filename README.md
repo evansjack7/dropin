@@ -1,0 +1,78 @@
+# dropin
+
+A small app for a group of friends, after Robin Sloan's
+[BoopSnoop](https://www.robinsloan.com/notes/home-cooked-app/) and the
+Tapstack before it. The camera is the home screen:
+
+- **tap** for a photo, **hold** for up to 10 seconds of video;
+- **hold the mic** for a voice note (up to a minute);
+- **note** for a few lines of text, **song** for a Spotify link (it also goes
+  into this year's SpotBot playlist, through [spot](https://github.com/evansjack7/spot));
+- **photo** to send one from your library.
+
+Nothing is reviewed or edited: lift your finger and it's sent, with a few
+seconds to undo. Every drop goes to everyone. The green badge counts new ones;
+tap it for the stack, one drop at a time, full screen (tap right for the next,
+left to go back). Everyone can react and comment, and everyone sees the
+reactions and comments.
+
+**Drops disappear**: a day after everyone it went to has seen it (time for
+comments), or after 10 days no matter what. Its photo or video is deleted too.
+Someone who joins later doesn't see earlier drops.
+
+Files are kept small at the source: photos at most 1600 px (JPEG), video
+recorded at about 720p and 1.2 Mbit/s (10 s ≈ 1.5 MB), voice at 32 kbit/s.
+
+## How it runs
+
+A Cloudflare Worker at **dropin.unionunion.org**:
+- static app in `public/` (installable; works as a home-screen app);
+- `/api/*` in `src/worker.js`, checked against Cloudflare Access;
+- posts, members, seen/reactions/comments and push subscriptions in one SQLite
+  Durable Object (`Drops`); photos, videos and voice notes in the R2 bucket
+  `dropin-media`;
+- songs through the `spot` Worker (service binding to its `SpotAPI`);
+- an hourly cron clears out finished drops;
+- notifications: Web Push with VAPID. The push carries no data; the service
+  worker asks `/api/feed` what's new and shows "Ana sent a photo".
+
+## Set up (once)
+
+1. **Deploy spot first** (dropin binds to it).
+2. **Make the R2 bucket**: R2 → Create bucket → `dropin-media`.
+3. **Connect this repo**: Workers & Pages → Create → Import a repository →
+   `dropin`, production branch `main`.
+4. **Cloudflare Access** (Zero Trust → Access → Applications → Add → Self-hosted):
+   - Application: `dropin.unionunion.org`, whole host. Policy *Allow*, include
+     *Emails*: your friends' addresses (that list is the group). Session
+     duration: 1 month, so phones don't keep asking.
+   - Copy its **Application Audience (AUD) tag** into `ACCESS_AUD` in
+     `wrangler.jsonc` (or send it to Claude).
+   - A second application for `dropin.unionunion.org/pwa` with a *Bypass*
+     policy (include *Everyone*), so phones can fetch the app icon and
+     manifest when installing. It only holds the icons.
+5. **Notifications**: make a key pair once with
+   ```bash
+   npx web-push generate-vapid-keys
+   ```
+   Put the **public** key in `VAPID_PUBLIC_KEY` in `wrangler.jsonc`, and the
+   **private** key in a Worker secret `VAPID_PRIVATE_KEY`.
+6. **Admins** (may delete any drop): `ADMIN_EMAILS` in `wrangler.jsonc`.
+
+## On a phone
+
+- **iPhone**: open dropin.unionunion.org in Safari, sign in, then Share → Add
+  to Home Screen. Open it from the home screen, tap **dropin** (top left) →
+  Notifications → turn on. iPhones only allow notifications for apps added to
+  the home screen.
+- **Android**: Chrome → menu → Install app, then the same.
+
+## Local development
+
+```bash
+npx wrangler dev -c wrangler.jsonc -c ../spot/wrangler.jsonc
+```
+
+with `.dev.vars` (gitignored) holding `DEV_NO_AUTH=1`, and `../spot/.dev.vars`
+holding `DEV_FAKE_SPOTIFY=1`. With `DEV_NO_AUTH`, the header `X-Dev-User:
+someone@example.com` plays a different friend.

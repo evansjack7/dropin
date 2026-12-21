@@ -1,0 +1,36 @@
+# dropin — notes for Claude
+
+Serves **dropin.unionunion.org**: a BoopSnoop-style app for a group of
+friends. Hub: the `unionunion` repo (`REGISTRY.md`, `CONVENTIONS.md`).
+Read README.md for what it does and how it's set up.
+
+## Rules
+
+- **Ruthlessly simple.** One gesture to send, no editing or review, no
+  threads, no profiles, no contact lists. Say no to features that add a
+  screen; the camera is the home screen.
+- **Everyone.** Every post goes to all members (`audience` is always
+  "everyone"; `recipients` is the members other than the author when it was
+  posted). Admin-made groups may come later: keep the `audience` column so
+  they slot in without a migration.
+- **Drops disappear.** Once every recipient has seen a post, `expires` is set
+  to a day later; the hourly cron (`sweep`) deletes it, its reactions,
+  comments and its R2 file. Anything older than 10 days goes regardless. Don't
+  add an archive without the owner asking.
+- **Access is the login.** Cloudflare Access covers the whole host (except
+  `/pwa/`, icons only); `src/worker.js` verifies the Access token itself before
+  any data. Never weaken `accessIdentity()`. `DEV_NO_AUTH` (and the
+  `X-Dev-User` header it enables) is only for a local `.dev.vars`.
+- **Small files at the source**: photos ≤ 1600 px JPEG, video ~720p at
+  1.2 Mbit/s and 10 s max, voice 32 kbit/s, uploads ≤ 12 MB. Keep it that way
+  rather than adding server-side transcoding.
+- **Songs go through spot** (service binding `SPOT` → `SpotAPI`). If spot
+  fails, the post still goes out without being added to the playlist.
+- **Push** is VAPID with no payload: the service worker fetches `/api/feed`
+  to write the notification. `VAPID_PRIVATE_KEY` is a secret, never in the
+  repo. iPhones need the app on the home screen for push.
+- Look: camera and stack are black glass; sheets are unionunion paper and ink
+  (tokens copied into app.css so it works offline). The badge is a calm green.
+- Bump `CACHE` in `public/sw.js` when the shell files change.
+- Durable Object class renames or deletions need a new `migrations` entry in
+  `wrangler.jsonc`, or stored data is lost.

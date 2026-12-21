@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>dropin</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#000000">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/pwa/manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="icon" href="/pwa/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <!-- The camera is the home screen: tap for a photo, hold for up to 10 s of video. -->
+  <section id="cam" class="cam">
+    <video id="viewfinder" playsinline muted autoplay></video>
+    <div class="cam-off" id="camOff" hidden>
+      <p>Camera is off.</p>
+      <button type="button" class="pill" id="camStart">turn on camera</button>
+    </div>
+    <header class="top">
+      <span class="mark">dropin</span>
+      <button type="button" class="badge" id="badge" aria-label="Open drops"><span id="badgeN">0</span></button>
+    </header>
+    <div class="rec-time" id="recTime" hidden></div>
+    <footer class="controls">
+      <div class="row">
+        <button type="button" class="side" id="voiceBtn" aria-label="Voice note: hold to record">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        </button>
+        <button type="button" class="shutter" id="shutter" aria-label="Tap for a photo, hold for video">
+          <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="ring" cx="50" cy="50" r="46"/><circle class="prog" cx="50" cy="50" r="46"/></svg>
+        </button>
+        <button type="button" class="side" id="flipBtn" aria-label="Switch camera">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 0 1 14-3l2 2M20 15a8 8 0 0 1-14 3l-2-2M20 4v4h-4M4 20v-4h4"/></svg>
+        </button>
+      </div>
+      <nav class="more" aria-label="Other kinds">
+        <button type="button" id="noteBtn">note</button>
+        <button type="button" id="songBtn">song</button>
+        <label>photo<input type="file" id="pickPhoto" accept="image/*" hidden></label>
+      </nav>
+    </footer>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </section>
+
+  <!-- The stack: each new drop full screen, tap to go on. -->
+  <section id="stack" class="stack" hidden>
+    <div class="stage" id="stage"></div>
+    <header class="top">
+      <button type="button" class="back" id="closeStack" aria-label="Back to camera">×</button>
+      <span class="who" id="who"></span>
+      <span class="count" id="count"></span>
+    </header>
+    <footer class="talk" id="talk">
+      <div class="reacts" id="reacts"></div>
+      <button type="button" class="comments-btn" id="commentsBtn"></button>
+    </footer>
+  </section>
+
+  <!-- Sheets (paper): comments, a note, a song, your name, settings. -->
+  <div class="scrim" id="scrim" hidden></div>
+  <section class="sheet" id="sheet" hidden role="dialog" aria-modal="true"></section>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

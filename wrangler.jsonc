@@ -1,0 +1,38 @@
+// dropin: photos, 10-second videos, voice notes, notes and songs for a group
+// of friends. Each post goes to everyone and disappears once everyone has
+// seen it. dropin.unionunion.org, behind Cloudflare Access (friends' emails).
+// Deploys on push to main once the repo is connected in Cloudflare.
+{
+  "name": "dropin",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "routes": [{ "pattern": "dropin.unionunion.org", "custom_domain": true }],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  // Posts, members, who has seen what, push subscriptions.
+  "durable_objects": {
+    "bindings": [{ "name": "DROPS", "class_name": "Drops" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Drops"] }],
+  // Photos, videos and voice notes. Deleted with their post.
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "dropin-media" }],
+  // Songs go through the spot API (the SpotBot playlist), Worker to Worker.
+  "services": [{ "binding": "SPOT", "service": "spot", "entrypoint": "SpotAPI" }],
+  // Hourly: clear out posts everyone has seen, and anything 10 days old.
+  "triggers": { "crons": ["17 * * * *"] },
+  "vars": {
+    // Cloudflare Access for dropin.unionunion.org (see README). Not secret.
+    "ACCESS_TEAM_DOMAIN": "mandeville.cloudflareaccess.com",
+    "ACCESS_AUD": "",
+    // Can delete any post. Comma separated.
+    "ADMIN_EMAILS": "",
+    // Web push: the public half of the VAPID key pair (see README).
+    // The private half is the secret VAPID_PRIVATE_KEY.
+    "VAPID_PUBLIC_KEY": "",
+    "VAPID_SUBJECT": "mailto:dropin@unionunion.org"
+  },
+  "observability": { "enabled": true }
+}

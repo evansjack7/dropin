@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="7" fill="#16161a"/>
+  <text x="15" y="25" font-family="Palatino, 'Palatino Linotype', 'Iowan Old Style', serif" font-size="25" fill="#fff" text-anchor="middle">d</text>
+  <circle cx="24.3" cy="8.6" r="2.4" fill="#3a7d5a"/>
+</svg>
