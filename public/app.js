@@ -12,7 +12,8 @@ const VIDEO_BPS = 1_200_000, AUDIO_BPS = 64_000, VOICE_BPS = 32_000;
 const EMOJI = ["❤️", "😂", "😮", "😢", "🔥", "👏"];
 
 let feed = { me: {}, members: [], posts: [], admin: false };
-let stream = null, facing = "environment";
+let stream = null, facing = localStorage.getItem("dropin.facing") === "user" ? "user" : "environment";
+let muted = false;   // video sound off: tap the mic. Not remembered, so it never stays off by surprise.
 
 // ---------- api ----------
 
@@ -91,33 +92,49 @@ async function toJpeg(src, w, h, mirror = false) {
 function startVideo() {
   holdTimer = null;
   const type = pickType(["video/mp4;codecs=avc1,mp4a", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"]);
-  try { recorder = new MediaRecorder(stream, { mimeType: type || undefined, videoBitsPerSecond: VIDEO_BPS, audioBitsPerSecond: AUDIO_BPS }); }
-  catch { recorder = null; toast("This browser can't record video."); return; }
+  const src = muted ? new MediaStream(stream.getVideoTracks()) : stream;
+  try { recorder = new MediaRecorder(src, { mimeType: type || undefined, videoBitsPerSecond: VIDEO_BPS, audioBitsPerSecond: AUDIO_BPS }); }
+  catch { recorder = null; say("This browser can't record video."); return; }
   record(recorder, VIDEO_MAX, shutter, (blob) => send("video", blob));
 }
 
-// Voice: hold the mic.
+// The mic: tap to mute or unmute video sound; hold for a voice note.
 const voiceBtn = $("#voiceBtn");
-let voiceRec = null, voiceAt = 0;
-voiceBtn.addEventListener("pointerdown", async (e) => {
+let voiceRec = null, voiceAt = 0, voiceTimer = null;
+voiceBtn.addEventListener("pointerdown", (e) => {
   voiceBtn.setPointerCapture(e.pointerId);
+  voiceTimer = setTimeout(startVoice, HOLD);
+});
+const voiceUp = () => {
+  if (voiceTimer) { clearTimeout(voiceTimer); voiceTimer = null; setMuted(!muted); return; }
+  if (voiceRec?.state === "recording") voiceRec.stop();
+};
+voiceBtn.addEventListener("pointerup", voiceUp);
+voiceBtn.addEventListener("pointercancel", () => { clearTimeout(voiceTimer); voiceTimer = null; if (voiceRec?.state === "recording") voiceRec.stop(); });
+voiceBtn.addEventListener("contextmenu", (e) => e.preventDefault());
+
+function setMuted(on) {
+  muted = on;
+  voiceBtn.classList.toggle("muted", on);
+  voiceBtn.setAttribute("aria-label", on ? "Video sound off. Tap to turn on; hold for a voice note" : "Tap to mute video; hold for a voice note");
+  say(on ? "Videos without sound" : "Videos with sound");
+}
+
+async function startVoice() {
+  voiceTimer = null;
   voiceAt = Date.now();
   let audio = stream?.getAudioTracks()[0];
   if (!audio) {
     try { audio = (await navigator.mediaDevices.getUserMedia({ audio: true })).getAudioTracks()[0]; }
-    catch { toast("The microphone is off."); return; }
+    catch { say("The microphone is off.", { tone: "error" }); return; }
   }
   const type = pickType(["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"]);
   voiceRec = new MediaRecorder(new MediaStream([audio]), { mimeType: type || undefined, audioBitsPerSecond: VOICE_BPS });
   record(voiceRec, VOICE_MAX, voiceBtn, (blob) => {
-    if (Date.now() - voiceAt < 700) return toast("Hold the mic to talk.");
+    if (Date.now() - voiceAt < 600) return say("Too short to send.");
     send("voice", blob);
   });
-});
-const voiceUp = () => { if (voiceRec?.state === "recording") voiceRec.stop(); };
-voiceBtn.addEventListener("pointerup", voiceUp);
-voiceBtn.addEventListener("pointercancel", voiceUp);
-voiceBtn.addEventListener("contextmenu", (e) => e.preventDefault());
+}
 
 function record(rec, max, button, done) {
   const chunks = [];
@@ -128,7 +145,7 @@ function record(rec, max, button, done) {
   time.hidden = false;
   const tick = setInterval(() => {
     const ms = Date.now() - started;
-    time.textContent = `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)}s`;
+    time.textContent = `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)}s${button === shutter && muted ? " · no sound" : ""}`;
     if (button === shutter) prog.style.strokeDashoffset = String(289 * (1 - Math.min(1, ms / max)));
   }, 100);
   const stopAt = setTimeout(() => rec.state === "recording" && rec.stop(), max);
@@ -145,7 +162,7 @@ function record(rec, max, button, done) {
   rec.start(250);
 }
 
-$("#flipBtn").addEventListener("click", () => { facing = facing === "user" ? "environment" : "user"; startCamera(); });
+$("#flipBtn").addEventListener("click", () => { facing = facing === "user" ? "environment" : "user"; localStorage.setItem("dropin.facing", facing); startCamera(); });
 $("#camStart").addEventListener("click", startCamera);
 
 $("#pickPhoto").addEventListener("change", async (e) => {
@@ -155,42 +172,51 @@ $("#pickPhoto").addEventListener("change", async (e) => {
   try {
     const bmp = await createImageBitmap(f, { imageOrientation: "from-image" });
     send("photo", await toJpeg(bmp, bmp.width, bmp.height));
-  } catch { toast("Couldn't read that picture."); }
+  } catch { say("Couldn't read that picture."); }
 });
 
 // ---------- sending ----------
 
+const WORD = { photo: "photo", video: "video", voice: "voice note", note: "note", song: "song" };
 async function send(kind, blob, fields = {}) {
   const fd = new FormData();
   fd.set("kind", kind);
   for (const [k, v] of Object.entries(fields)) fd.set(k, v);
   if (blob) fd.set("file", blob, `drop.${(blob.type.split("/")[1] || "bin").replace("quicktime", "mov")}`);
-  toast("sending…");
+  say(`Sending your ${WORD[kind]}…`, { tone: "busy", ms: 0 });
   try {
     const { post } = await api("posts", { method: "POST", body: fd });
-    const extra = post.song?.added ? " · added to the playlist" : post.song?.duplicate ? " · already in the playlist" : "";
-    toast(`sent${extra}`, { label: "undo", run: async () => { await api(`posts/${post.id}`, { method: "DELETE" }).catch(() => {}); toast("taken back"); refresh(); } }, 6000);
+    const extra = post.song?.added ? ", and added to the playlist" : post.song?.duplicate ? " (already in the playlist)" : "";
+    say(`Sent to everyone${extra}`, {
+      action: { label: "Undo", run: async () => {
+        say("Taking it back…", { tone: "busy", ms: 0 });
+        await api(`posts/${post.id}`, { method: "DELETE" }).catch(() => {});
+        say("Taken back"); refresh();
+      } },
+      ms: 5000,
+    });
     refresh();
     return post;
   } catch (e) {
-    toast(`didn't send: ${e.message}`, { label: "retry", run: () => send(kind, blob, fields) }, 10000);
+    say(`Didn't send: ${e.message}`, { tone: "error", action: { label: "Retry", run: () => send(kind, blob, fields) }, ms: 12000 });
     throw e;
   }
 }
 
-let toastTimer = null;
-function toast(text, action = null, ms = 2500) {
-  const t = $("#toast");
-  t.innerHTML = `<span>${esc(text)}</span>`;
+// The one status line: text, an optional button, gone after `ms` (0 = stays).
+let sayTimer = null;
+function say(text, { action = null, tone = "", ms = 2500 } = {}) {
+  const t = $("#status");
+  t.className = `status show ${tone}`;
+  t.innerHTML = `<i class="dot"></i><span>${esc(text)}</span>`;
   if (action) {
     const b = document.createElement("button");
     b.type = "button"; b.textContent = action.label;
     b.onclick = () => { t.classList.remove("show"); action.run(); };
     t.append(b);
   }
-  t.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("show"), ms);
+  clearTimeout(sayTimer);
+  if (ms) sayTimer = setTimeout(() => t.classList.remove("show"), ms);
 }
 
 // ---------- sheets ----------
@@ -218,8 +244,10 @@ $("#songBtn").addEventListener("click", () => sheet(`
   <h2>A song</h2>
   <p>Paste a Spotify link. It goes to everyone and into this year's SpotBot playlist.</p>
   <input type="url" inputmode="url" placeholder="https://open.spotify.com/track/…" aria-label="Spotify link">
+  <label class="start">start at <input type="text" inputmode="numeric" placeholder="0:00" maxlength="5" aria-label="Start at, minutes and seconds"> <small>optional: the best bit</small></label>
   <div class="btns"><button type="button" class="primary" data-go>send</button><button type="button" data-paste>paste</button><button type="button" data-x>cancel</button></div>`, (s) => {
-  const inp = $("input", s); inp.focus();
+  const inp = $("input[type=url]", s); inp.focus();
+  const at = $(".start input", s);
   $("[data-x]", s).onclick = closeSheet;
   const paste = $("[data-paste]", s);
   if (!navigator.clipboard?.readText) paste.remove();
@@ -227,7 +255,11 @@ $("#songBtn").addEventListener("click", () => sheet(`
   $("[data-go]", s).onclick = () => {
     const link = inp.value.trim();
     if (!/spotify\.(com|link)|spotify:track:/.test(link)) { inp.focus(); return; }
-    closeSheet(); send("song", null, { link });
+    const m = at.value.trim().match(/^(?:(\d{1,2}):)?(\d{1,2})$/);
+    if (at.value.trim() && !m) { at.focus(); return; }
+    const fields = { link };
+    if (m) fields.start = String(Number(m[1] || 0) * 60 + Number(m[2]));
+    closeSheet(); send("song", null, fields);
   };
 }));
 
@@ -254,11 +286,12 @@ async function settings() {
       <div><span>Notifications</span>${pushOn === "unsupported" ? `<span class="msg">add dropin to your home screen first</span>` : `<button type="button" data-push>${pushOn ? "turn off" : "turn on"}</button>`}</div>
       <div><span>Here: ${feed.members.map(esc).join(", ")}</span></div>
       <div><span>Drops go to everyone and disappear a day after everyone has seen them, or after 10 days.</span></div>
+      ${feed.admin ? `<div><span>Moderation</span><a href="/admin">admin</a></div>` : ""}
       <div><span></span><a href="/cdn-cgi/access/logout">sign out</a></div>
     </div>`, (s) => {
     $("[data-name]", s).onclick = () => nameSheet();
     const pb = $("[data-push]", s);
-    if (pb) pb.onclick = async () => { pb.disabled = true; try { pushOn ? await pushOff() : await pushOnNow(); } catch (e) { toast(e.message); } closeSheet(); };
+    if (pb) pb.onclick = async () => { pb.disabled = true; try { pushOn ? await pushOff() : await pushOnNow(); } catch (e) { say(e.message); } closeSheet(); };
   });
 }
 
@@ -312,18 +345,46 @@ function show() {
 
 function talk(p) {
   const r = $("#reacts");
-  r.innerHTML = EMOJI.map((e) => {
+  // Emojis already on the drop come first (most used first), then the quick ones.
+  const used = Object.keys(p.reactions).sort((a, b) => p.reactions[b].length - p.reactions[a].length);
+  const row = [...used, ...EMOJI.filter((e) => !used.includes(e))];
+  r.innerHTML = row.map((e) => {
     const who = p.reactions[e] || [];
-    return `<button type="button" data-e="${e}" class="${who.some((x) => x.mine) ? "mine" : ""}" title="${esc(who.map((x) => x.name).join(", "))}">${e}${who.length ? `<b>${who.length}</b>` : ""}</button>`;
+    return `<button type="button" data-e="${esc(e)}" class="${who.some((x) => x.mine) ? "mine" : ""}" title="${esc(who.map((x) => x.name).join(", "))}">${esc(e)}${who.length ? `<b>${who.length}</b>` : ""}</button>`;
   }).join("");
-  r.onclick = async (e) => {
+  r.scrollLeft = 0;
+  $("#moreReact").onclick = () => emojiSheet(p);
+  r.onclick = (e) => {
     const b = e.target.closest("[data-e]");
-    if (!b) return;
-    try { const { post } = await postJSON(`posts/${p.id}/react`, { emoji: b.dataset.e }); Object.assign(p, post); talk(p); } catch (err) { toast(err.message); }
+    if (b) react(p, b.dataset.e);
   };
   const n = p.comments.length;
   $("#commentsBtn").textContent = n ? `${n} comment${n === 1 ? "" : "s"}` : "comment";
   $("#commentsBtn").onclick = () => commentsSheet(p);
+}
+
+async function react(p, emoji) {
+  try { const { post } = await postJSON(`posts/${p.id}/react`, { emoji }); Object.assign(p, post); if (current === p) talk(p); }
+  catch (err) { say(err.message, { tone: "error" }); }
+}
+
+// Any emoji: type one with the phone's emoji keyboard, or tap a common one.
+const MORE = "😍 🥹 😭 🤣 😅 🙃 😎 🤯 🥳 😴 🤔 🫠 🙌 🙏 💪 👀 💯 ✨ 💀 🎉 🌈 🌸 🍕 🍻 ☕ 🐶 🐱 🌊 ⛰️ 🏃 🚲 🎶 🫶 💔 👍".split(" ");
+function emojiSheet(p) {
+  sheet(`
+    <h2>React</h2>
+    <input type="text" class="emoji-in" inputmode="text" enterkeyhint="send" placeholder="type any emoji" aria-label="Any emoji">
+    <div class="emoji-grid">${MORE.map((e) => `<button type="button" data-e="${e}">${e}</button>`).join("")}</div>`, (s) => {
+    const inp = $("input", s);
+    const pick = (e) => { closeSheet(); react(p, e); };
+    // The first emoji typed is the reaction; anything else is ignored.
+    inp.oninput = () => {
+      const first = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(inp.value)]
+        .map((x) => x.segment).find((g) => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(g));
+      if (first) pick(first);
+    };
+    $(".emoji-grid", s).onclick = (e) => { const b = e.target.closest("[data-e]"); if (b) pick(b.dataset.e); };
+  });
 }
 
 function commentsSheet(p) {
@@ -341,7 +402,7 @@ function commentsSheet(p) {
       e.preventDefault();
       const text = inp.value.trim();
       if (!text) return;
-      try { const { post } = await postJSON(`posts/${p.id}/comments`, { text }); Object.assign(p, post); talk(p); commentsSheet(p); } catch (err) { toast(err.message); }
+      try { const { post } = await postJSON(`posts/${p.id}/comments`, { text }); Object.assign(p, post); talk(p); commentsSheet(p); } catch (err) { say(err.message); }
     };
     const del = $("[data-del]", s);
     if (del) del.onclick = async () => {
@@ -412,6 +473,29 @@ function songCard(p) {
   const s = p.song || {};
   const el = document.createElement("div");
   el.className = "song-card";
+  const meta = s.title ? `<div class="meta">${esc(s.title)}${s.artists?.length ? `<br><small>${esc(s.artists.join(", "))}</small>` : ""}</div>` : "";
+  const open = `<a href="${esc(s.link)}" target="_blank" rel="noopener">open in Spotify</a>`;
+
+  // A 30-second preview plays for anyone, signed in to Spotify or not.
+  if (s.preview) {
+    el.innerHTML = `${s.image ? `<img class="cover" src="${esc(s.image)}" alt="" referrerpolicy="no-referrer">` : ""}${meta}
+      <div class="bar"><i></i></div><div class="links"><button type="button" data-full>play the whole song</button>${open}</div>`;
+    const a = new Audio(s.preview);
+    el._media = a;
+    a.ontimeupdate = () => { $(".bar i", el).style.width = `${a.duration ? (100 * a.currentTime) / a.duration : 0}%`; };
+    a.play().catch(() => {});
+    $("[data-full]", el).onclick = (e) => { e.stopPropagation(); a.pause(); el.replaceWith(embedCard(p)); };
+    return el;
+  }
+  return embedCard(p);
+}
+
+// Spotify's embedded player, started right away (your tap counts), from the
+// poster's chosen moment. Signed out, Spotify itself only plays a preview.
+function embedCard(p) {
+  const s = p.song || {};
+  const el = document.createElement("div");
+  el.className = "song-card";
   el.innerHTML = `<div class="embed"><div></div></div>
     ${s.title ? `<div class="meta">${esc(s.title)}${s.artists?.length ? `<br><small>${esc(s.artists.join(", "))}</small>` : ""}</div>` : ""}
     <a href="${esc(s.link)}" target="_blank" rel="noopener">open in Spotify</a>`;
@@ -420,10 +504,13 @@ function songCard(p) {
     IFrameAPI.createController($(".embed > div", el), { uri: `spotify:track:${s.track}`, width: "100%", height: 152 }, (c) => {
       el._spotify = c;
       if (current !== p) return c.destroy();
-      c.addListener("ready", () => c.play());
+      c.addListener("ready", () => {
+        c.play();
+        if (s.start) setTimeout(() => c.seek(s.start), 600);
+      });
     });
   }).catch(() => {
-    $(".embed", el).innerHTML = `<iframe src="https://open.spotify.com/embed/track/${esc(s.track)}" height="152" allow="autoplay; encrypted-media" loading="lazy"></iframe>`;
+    $(".embed", el).innerHTML = `<iframe src="https://open.spotify.com/embed/track/${esc(s.track)}${s.start ? `?t=${s.start}` : ""}" height="152" allow="autoplay; encrypted-media" loading="lazy"></iframe>`;
   });
   return el;
 }
@@ -431,7 +518,7 @@ function songCard(p) {
 function stopPlaying() {
   const stage = $("#stage");
   stage.querySelectorAll("video, audio").forEach((m) => m.pause());
-  stage.querySelectorAll(".voice-card").forEach((v) => v._media?.pause());
+  stage.querySelectorAll(".voice-card, .song-card").forEach((v) => v._media?.pause());
   stage.querySelectorAll(".song-card").forEach((v) => { try { v._spotify?.destroy(); } catch { /* gone */ } });
 }
 
@@ -457,13 +544,13 @@ async function pushOnNow() {
   const reg = await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64bytes(key) });
   await postJSON("push", { subscription: sub.toJSON() });
-  toast("notifications on");
+  say("notifications on");
 }
 async function pushOff() {
   const reg = await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.getSubscription();
   if (sub) { await postJSON("push", { endpoint: sub.endpoint }, "DELETE").catch(() => {}); await sub.unsubscribe(); }
-  toast("notifications off");
+  say("notifications off");
 }
 function b64bytes(s) {
   const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(s.length / 4) * 4, "="));

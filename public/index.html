@@ -28,8 +28,8 @@
     <div class="rec-time" id="recTime" hidden></div>
     <footer class="controls">
       <div class="row">
-        <button type="button" class="side" id="voiceBtn" aria-label="Voice note: hold to record">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+        <button type="button" class="side" id="voiceBtn" aria-label="Tap to mute video; hold for a voice note">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg>
         </button>
         <button type="button" class="shutter" id="shutter" aria-label="Tap for a photo, hold for video">
           <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="ring" cx="50" cy="50" r="46"/><circle class="prog" cx="50" cy="50" r="46"/></svg>
@@ -44,7 +44,6 @@
         <label>photo<input type="file" id="pickPhoto" accept="image/*" hidden></label>
       </nav>
     </footer>
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </section>
 
   <!-- The stack: each new drop full screen, tap to go on. -->
@@ -57,6 +56,7 @@
     </header>
     <footer class="talk" id="talk">
       <div class="reacts" id="reacts"></div>
+      <button type="button" class="more" id="moreReact" aria-label="React with any emoji">+</button>
       <button type="button" class="comments-btn" id="commentsBtn"></button>
     </footer>
   </section>
@@ -64,6 +64,9 @@
   <!-- Sheets (paper): comments, a note, a song, your name, settings. -->
   <div class="scrim" id="scrim" hidden></div>
   <section class="sheet" id="sheet" hidden role="dialog" aria-modal="true"></section>
+
+  <!-- One status line at the top, above everything: sending, sent (undo), errors. -->
+  <div class="status" id="status" role="status" aria-live="polite"></div>
 
   <script type="module" src="/app.js"></script>
 </body>

@@ -31,6 +31,10 @@ Read README.md for what it does and how it's set up.
   repo. iPhones need the app on the home screen for push.
 - Look: camera and stack are black glass; sheets are unionunion paper and ink
   (tokens copied into app.css so it works offline). The badge is a calm green.
+- Reactions are any single emoji (checked server-side with `isEmoji`).
+- Moderation is `/admin` (`public/admin.*`), only for `ADMIN_EMAILS`; the API
+  answers 404 to everyone else. It's the one extra screen, and it's not in the
+  app's own flow.
 - Bump `CACHE` in `public/sw.js` when the shell files change.
 - Durable Object class renames or deletions need a new `migrations` entry in
   `wrangler.jsonc`, or stored data is lost.

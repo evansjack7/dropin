@@ -5,16 +5,22 @@ A small app for a group of friends, after Robin Sloan's
 Tapstack before it. The camera is the home screen:
 
 - **tap** for a photo, **hold** for up to 10 seconds of video;
-- **hold the mic** for a voice note (up to a minute);
+- **tap the mic** to send videos without sound (tap again for sound; it resets
+  when the app reopens), **hold the mic** for a voice note (up to a minute);
 - **note** for a few lines of text, **song** for a Spotify link (it also goes
-  into this year's SpotBot playlist, through [spot](https://github.com/evansjack7/spot));
+  into this year's SpotBot playlist, through [spot](https://github.com/evansjack7/spot)).
+  You can say where it should start ("1:23"). If Spotify gives a 30-second
+  preview clip, that plays for everyone; otherwise Spotify's player plays from
+  the start time (the whole song if you're signed in to Spotify);
 - **photo** to send one from your library.
 
 Nothing is reviewed or edited: lift your finger and it's sent, with a few
 seconds to undo. Every drop goes to everyone. The green badge counts new ones;
 tap it for the stack, one drop at a time, full screen (tap right for the next,
-left to go back). Everyone can react and comment, and everyone sees the
-reactions and comments.
+left to go back). Everyone can react (with any emoji: **+** opens the
+phone's emoji keyboard) and comment, and everyone sees the reactions and
+comments. A line at the top says what's happening: sending, sent (with Undo),
+or what went wrong (with Retry).
 
 **Drops disappear**: a day after everyone it went to has seen it (time for
 comments), or after 10 days no matter what. Its photo or video is deleted too.
@@ -57,7 +63,11 @@ A Cloudflare Worker at **dropin.unionunion.org**:
    ```
    Put the **public** key in `VAPID_PUBLIC_KEY` in `wrangler.jsonc`, and the
    **private** key in a Worker secret `VAPID_PRIVATE_KEY`.
-6. **Admins** (may delete any drop): `ADMIN_EMAILS` in `wrangler.jsonc`.
+6. **Admins**: comma-separated emails in `ADMIN_EMAILS` in `wrangler.jsonc`.
+   Admins get **admin** in the settings sheet (tap "dropin"), which opens
+   `/admin`: every live drop with who sent it, and delete for drops and
+   comments; members, with remove (it stops drops going to them; also take
+   them off the Access application to keep them out).
 
 ## On a phone
 

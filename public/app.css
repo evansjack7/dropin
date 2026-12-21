@@ -51,11 +51,25 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
   font: 600 .9rem var(--mono); padding: .2rem .6rem; border-radius: 99px; background: #c2410c; }
 .flash { position: absolute; inset: 0; background: #fff; z-index: 4; animation: flash .35s ease-out forwards; pointer-events: none; }
 @keyframes flash { to { opacity: 0; } }
-.toast { position: absolute; left: 50%; bottom: calc(max(16px, env(safe-area-inset-bottom)) + 9.5rem); z-index: 5; transform: translate(-50%, 8px);
-  opacity: 0; transition: .25s var(--ease); pointer-events: none; display: flex; gap: .9rem; align-items: center;
-  background: rgba(20,20,22,.85); backdrop-filter: blur(8px); padding: .55rem .95rem; border-radius: 99px; font-size: .92rem; white-space: nowrap; }
-.toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
-.toast button { text-decoration: underline; text-underline-offset: .2em; color: #ffb38a; }
+.side .slash { display: none; }
+.side.muted { background: rgba(255,255,255,.85); }
+.side.muted svg { stroke: #000; }
+.side.muted .slash { display: inline; }
+
+/* One status line, top centre, over everything (camera, stack, sheets). */
+.status { position: fixed; left: 50%; top: calc(max(12px, env(safe-area-inset-top)) + 2.9rem); z-index: 40;
+  transform: translate(-50%, -6px); opacity: 0; transition: opacity .2s, transform .25s var(--ease); pointer-events: none;
+  display: flex; align-items: center; gap: .75rem; max-width: calc(100vw - 2rem);
+  padding: .5rem .55rem .5rem 1rem; border-radius: 99px; background: rgba(22,22,26,.92); backdrop-filter: blur(10px);
+  color: #fff; font-size: .9rem; line-height: 1.2; box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+.status:not(:has(button)) { padding-right: 1rem; }
+.status.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.status .dot { width: .5rem; height: .5rem; border-radius: 50%; background: #3a7d5a; flex: none; }
+.status.busy .dot { background: #fff; animation: pulse 1s ease-in-out infinite; }
+.status.error .dot { background: #fb923c; }
+@keyframes pulse { 50% { opacity: .25; } }
+.status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status button { flex: none; padding: .35rem .8rem; border-radius: 99px; background: #fff; color: #000; font-size: .82rem; font-weight: 600; }
 
 /* ---------- stack ---------- */
 .stack { position: fixed; inset: 0; z-index: 10; background: #000; }
@@ -75,6 +89,11 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .song-card .embed { width: 100%; min-height: 152px; border-radius: 12px; overflow: hidden; }
 .song-card .embed iframe { width: 100%; border: 0; }
 .song-card .meta { font: 1.1rem/1.3 var(--display); }
+.song-card .cover { width: min(15rem, 62vw); aspect-ratio: 1; object-fit: cover; border-radius: 8px; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+.song-card .bar { width: min(15rem, 62vw); height: 3px; border-radius: 2px; background: rgba(255,255,255,.2); overflow: hidden; }
+.song-card .bar i { display: block; height: 100%; width: 0; background: #fff; transition: width .25s linear; }
+.song-card .links { display: flex; gap: 1.25rem; }
+.song-card .links button { font: .85rem var(--mono); text-decoration: underline; text-underline-offset: .2em; color: rgba(255,255,255,.8); }
 .caption { position: absolute; left: 0; right: 0; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 4.5rem); z-index: 2; padding: 0 1.25rem;
   text-align: center; font: 1.05rem/1.35 var(--display); text-shadow: 0 1px 8px rgba(0,0,0,.6); pointer-events: none; }
 .tapzone { position: absolute; top: 4.5rem; bottom: 5rem; z-index: 1; }
@@ -86,6 +105,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .reacts button { flex: none; height: 2.3rem; min-width: 2.2rem; padding: 0 .45rem; border-radius: 99px; background: var(--glass); font-size: 1.1rem; display: inline-flex; align-items: center; gap: .3rem; }
 .reacts button b { font: 600 .78rem var(--body); }
 .reacts button.mine { background: rgba(255,255,255,.85); color: #000; }
+.talk .more { flex: none; width: 2.3rem; height: 2.3rem; border-radius: 99px; background: var(--glass); font: 300 1.4rem/1 var(--body); color: #fff; display: grid; place-items: center; padding-bottom: .1em; }
 .comments-btn { flex: none; height: 2.4rem; padding: 0 .9rem; border-radius: 99px; background: var(--glass); font-size: .88rem; }
 .done { display: grid; gap: 1.5rem; justify-items: center; padding: 6rem 1.5rem 2rem; width: 100%; max-width: 30rem; align-self: start; overflow: auto; max-height: 100%; }
 .done h2 { font: normal 2rem/1.1 var(--display); }
@@ -109,6 +129,13 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .sheet p { color: var(--muted); font-size: .92rem; margin-bottom: .9rem; }
 .sheet textarea, .sheet input[type=text], .sheet input[type=url] { width: 100%; background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: .65rem .75rem; }
 .sheet textarea { min-height: 7rem; resize: vertical; font: 1.15rem/1.4 var(--display); }
+.sheet .start { display: flex; align-items: center; gap: .6rem; margin-top: .75rem; font-size: .92rem; }
+.sheet .start input[type=text] { width: 4.5rem; text-align: center; }
+.sheet .start small { color: var(--muted); }
+.sheet .emoji-in { font-size: 1.3rem; text-align: center; }
+.emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.9rem, 1fr)); gap: .2rem; margin-top: .9rem; }
+.emoji-grid button { height: 2.9rem; font-size: 1.5rem; border-radius: 8px; }
+.emoji-grid button:active { background: var(--line); }
 .sheet .btns { display: flex; gap: .6rem; align-items: center; margin-top: .9rem; }
 .sheet .btns button { min-height: 2.75rem; padding: 0 1.1rem; border: 1px solid var(--line); border-radius: 4px; }
 .sheet .btns .primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }

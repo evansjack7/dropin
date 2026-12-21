@@ -18,6 +18,10 @@
 //   POST   posts/<id>/comments { text }
 //   GET    media/<key>               the file, with Range support
 //   GET    push/key                  -> { key }  (VAPID public key)
+//   Admins only (ADMIN_EMAILS):
+//   GET    admin                     -> { posts, members }  every live post
+//   DELETE admin/comments/<id>
+//   DELETE admin/members/<email>     (also remove them in Access)
 //   POST   push          { subscription }
 //   DELETE push          { endpoint }
 
@@ -32,7 +36,12 @@ const MIME = {
 const MAX_BYTES = 12 * 1024 * 1024;
 const LINGER = 24 * 3600 * 1000;          // after everyone has seen it
 const BACKSTOP = 10 * 24 * 3600 * 1000;   // no matter what
-const EMOJI = ["❤️", "😂", "😮", "😢", "🔥", "👏"];
+// Any single emoji (one grapheme with a pictograph or flag in it).
+function isEmoji(s) {
+  if (typeof s !== "string" || !s || s.length > 32) return false;
+  const parts = [...new Intl.Segmenter("en", { granularity: "grapheme" }).segment(s)];
+  return parts.length === 1 && /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(s);
+}
 
 export default {
   async fetch(request, env, ctx) {
@@ -90,6 +99,9 @@ async function api(request, env, ctx, url, email) {
       if (!text) throw httpError(400, "empty note");
     } else if (kind === "song") {
       post.song = await song(env, String(form.get("link") || ""), email, await store.nameOf(email));
+      // Optional: where to start playing, in seconds (the good part).
+      const start = Math.round(Number(form.get("start")) || 0);
+      if (start > 0 && start < 1800) post.song.start = start;
     }
 
     const saved = await store.addPost(email, post);
@@ -109,7 +121,7 @@ async function api(request, env, ctx, url, email) {
     if (what === "seen") await store.markSeen(id, email);
     else if (what === "react") {
       const b = await body(request);
-      if (!EMOJI.includes(b.emoji)) throw httpError(400, "unknown reaction");
+      if (!isEmoji(b.emoji)) throw httpError(400, "that's not an emoji");
       await store.react(id, email, b.emoji);
     } else {
       const b = await body(request);
@@ -122,8 +134,23 @@ async function api(request, env, ctx, url, email) {
 
   r = p.match(/^media\/([a-z0-9]{8,40}\.[a-z0-9]{2,5})$/);
   if (r && m === "GET") {
-    if (!(await store.canSeeMedia(r[1], email))) return json({ error: "not found" }, 404);
+    if (!(await store.canSeeMedia(r[1], email, admin))) return json({ error: "not found" }, 404);
     return media(request, env, r[1]);
+  }
+
+  if (p === "admin" || p.startsWith("admin/")) {
+    if (!admin) return json({ error: "not found" }, 404);
+    if (p === "admin" && m === "GET") return json(await store.adminView());
+    let a = p.match(/^admin\/comments\/(\d+)$/);
+    if (a && m === "DELETE") { await store.removeComment(Number(a[1])); return json({ ok: true }); }
+    a = p.match(/^admin\/members\/([^/]+)$/);
+    if (a && m === "DELETE") {
+      const who = decodeURIComponent(a[1]).toLowerCase();
+      if (who === email) throw httpError(400, "that's you");
+      await store.removeMember(who);
+      return json({ ok: true });
+    }
+    return json({ error: "not found" }, 404);
   }
 
   if (p === "push/key" && m === "GET") return json({ key: env.VAPID_PUBLIC_KEY || "" });
@@ -150,7 +177,7 @@ async function song(env, link, email, name) {
     try {
       const r = await env.SPOT.addSong({ link, poster: { id: email, name: name || email.split("@")[0] }, source: "dropin" });
       const s = r.song;
-      return { track: s.track, link: s.link, title: s.title, artists: s.artists, image: s.image, playlist: r.playlist, added: r.added, duplicate: r.duplicate };
+      return { track: s.track, link: s.link, title: s.title, artists: s.artists, image: s.image, preview: s.preview || "", playlist: r.playlist, added: r.added, duplicate: r.duplicate };
     } catch (e) {
       if (!direct && !/spotify\.link/.test(link)) throw httpError(400, "no Spotify song link in that");
       if (!direct) throw httpError(502, "couldn't read that Spotify link");
@@ -268,7 +295,35 @@ export class Drops extends DurableObject {
     if (!p) throw httpError(404, "gone");
     return this.shape(p, email, this.names());
   }
-  canSeeMedia(key, email) { return this.visible(email).some((p) => p.media === key); }
+  canSeeMedia(key, email, admin = false) {
+    if (admin) return !!this.row("SELECT 1 AS x FROM posts WHERE media = ?", key);
+    return this.visible(email).some((p) => p.media === key);
+  }
+
+  // ----- moderation -----
+  adminView() {
+    const names = this.names();
+    const now = Date.now();
+    const posts = this.rows("SELECT * FROM posts WHERE (expires IS NULL OR expires > ?) AND created > ? ORDER BY created DESC", now, now - BACKSTOP)
+      .map((p) => ({ ...this.shape(p, "", names), author: p.author }));
+    const members = this.rows("SELECT email, name, joined, last FROM members ORDER BY last DESC")
+      .map((r) => ({ email: r.email, name: r.name || "", joined: r.joined, last: r.last }));
+    return { posts, members };
+  }
+  removeComment(id) { this.run("DELETE FROM comments WHERE id = ?", id); }
+  // Out of the group: their drops stay until they expire; nothing waits on them.
+  removeMember(email) {
+    this.run("DELETE FROM members WHERE email = ?", email);
+    this.run("DELETE FROM subs WHERE email = ?", email);
+    for (const p of this.rows("SELECT * FROM posts WHERE expires IS NULL")) {
+      const rec = JSON.parse(p.recipients);
+      if (!rec.includes(email)) continue;
+      const left = rec.filter((e) => e !== email);
+      this.run("UPDATE posts SET recipients = ? WHERE id = ?", JSON.stringify(left), p.id);
+      const seen = new Set(this.rows("SELECT email FROM seen WHERE post = ?", p.id).map((r) => r.email));
+      if (left.every((e) => seen.has(e))) this.run("UPDATE posts SET expires = ? WHERE id = ?", Date.now() + LINGER, p.id);
+    }
+  }
 
   markSeen(id, email) {
     const p = this.visible(email).find((x) => x.id === id);
