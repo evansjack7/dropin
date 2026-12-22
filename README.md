@@ -17,6 +17,8 @@ Tapstack before it. The camera is the home screen:
   flash. On Android the phone's own zoom and light are used; on iPhone zoom
   is a crop of the 1080p camera frame, and flash works with the front camera
   (the screen lights up), since iPhones don't give web apps the back light.
+- **tap** the viewfinder to focus there (Android; iPhones keep their own
+  autofocus, which web apps can't aim).
 
 Nothing is reviewed or edited: lift your finger and it's sent, with a few
 seconds to undo. Every drop goes to everyone. The green badge counts new ones;

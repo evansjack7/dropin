@@ -110,16 +110,66 @@ camEl.addEventListener("pointerdown", (e) => {
   if (e.target.closest("button, label, .sheet, .top, .controls") || !stream) return;
   pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pinch.size === 2) pinchStart = { d: spread(), z: zoom };
+  tap = pinch.size === 1 ? { x: e.clientX, y: e.clientY, t: Date.now() } : null;
 });
 camEl.addEventListener("pointermove", (e) => {
   if (!pinch.has(e.pointerId)) return;
   pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 12) tap = null;
   if (pinch.size === 2 && pinchStart?.d) setZoom(pinchStart.z * (spread() / pinchStart.d));
 });
-const pinchEnd = (e) => { pinch.delete(e.pointerId); if (pinch.size < 2) pinchStart = null; };
+const pinchEnd = (e) => {
+  if (e.type === "pointerup" && tap && pinch.size === 1 && Date.now() - tap.t < 350) focusAt(tap.x, tap.y);
+  tap = null;
+  pinch.delete(e.pointerId); if (pinch.size < 2) pinchStart = null;
+};
 camEl.addEventListener("pointerup", pinchEnd);
 camEl.addEventListener("pointercancel", pinchEnd);
 function spread() { const [a, b] = [...pinch.values()]; return Math.hypot(a.x - b.x, a.y - b.y); }
+// ---------- tap to focus ----------
+// Tap the viewfinder to focus (and expose) on that spot. Only where the
+// browser lets a web app aim the camera (Android Chrome); iPhones keep their
+// own autofocus, so there the tap does nothing and no ring is shown.
+let tap = null, refocus = null;
+function focusCaps() {
+  const c = camTrack()?.getCapabilities?.() || {};
+  return { modes: c.focusMode || [], exposure: c.exposureMode || [] };
+}
+async function focusAt(cx, cy) {
+  const caps = focusCaps();
+  if (!caps.modes.includes("single-shot") && !caps.modes.includes("manual")) return;
+  // Screen point -> 0..1 of the camera frame: undo object-fit: cover, the
+  // preview's zoom scale and the selfie mirror.
+  const v = $("#viewfinder"), r = v.getBoundingClientRect();
+  const vw = v.videoWidth, vh = v.videoHeight;
+  if (!vw) return;
+  const k = Math.max(r.width / vw, r.height / vh);   // the rect already includes the zoom scale
+  let x = (cx - (r.left + r.width / 2)) / (vw * k) + 0.5;
+  const y = (cy - (r.top + r.height / 2)) / (vh * k) + 0.5;
+  if (facing === "user") x = 1 - x;
+  const pt = { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
+  const c = { pointsOfInterest: [pt], focusMode: caps.modes.includes("single-shot") ? "single-shot" : "manual" };
+  if (caps.exposure.includes("single-shot")) c.exposureMode = "single-shot";
+  try { await camTrack().applyConstraints({ advanced: [c] }); } catch { return; }
+  ring(cx, cy);
+  buzz(8);
+  // Back to normal autofocus after a while, so the next scene isn't stuck.
+  clearTimeout(refocus);
+  refocus = setTimeout(() => {
+    const back = {};
+    if (caps.modes.includes("continuous")) back.focusMode = "continuous";
+    if (caps.exposure.includes("continuous")) back.exposureMode = "continuous";
+    if (Object.keys(back).length) camTrack()?.applyConstraints({ advanced: [back] }).catch(() => {});
+  }, 8000);
+}
+function ring(x, y) {
+  const el = document.createElement("div");
+  el.className = "focus-ring";
+  el.style.left = `${x}px`; el.style.top = `${y}px`;
+  $("#cam").append(el);
+  setTimeout(() => el.remove(), 900);
+}
+
 // Keep the page itself from zooming (that only magnifies the preview, which
 // is what looked grainy; the photo never zoomed).
 document.addEventListener("gesturestart", (e) => e.preventDefault());
