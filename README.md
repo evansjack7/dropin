@@ -12,7 +12,11 @@ Tapstack before it. The camera is the home screen:
   You can say where it should start ("1:23"). If Spotify gives a 30-second
   preview clip, that plays for everyone; otherwise Spotify's player plays from
   the start time (the whole song if you're signed in to Spotify);
-- **photo** to send one from your library.
+- **photo** to send one from your library;
+- **pinch** to zoom (or tap **1×** for 2×), and the **lightning** button for
+  flash. On Android the phone's own zoom and light are used; on iPhone zoom
+  is a crop of the 1080p camera frame, and flash works with the front camera
+  (the screen lights up), since iPhones don't give web apps the back light.
 
 Nothing is reviewed or edited: lift your finger and it's sent, with a few
 seconds to undo. Every drop goes to everyone. The green badge counts new ones;

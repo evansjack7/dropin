@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>dropin</title>
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#000000">
@@ -21,12 +21,19 @@
       <p>Camera is off.</p>
       <button type="button" class="pill" id="camStart">turn on camera</button>
     </div>
+    <!-- Front-camera flash: the screen goes white for a photo, a white frame during video. -->
+    <div class="screen-flash" id="screenFlash" hidden></div>
+    <div class="ring-light" id="ringLight" hidden></div>
     <header class="top">
       <span class="mark">dropin</span>
+      <button type="button" class="top-btn" id="flashBtn" aria-label="Flash off">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/><path class="slash" d="M4 4l16 16"/></svg>
+      </button>
       <button type="button" class="badge" id="badge" aria-label="Open drops"><span id="badgeN">0</span></button>
     </header>
     <div class="rec-time" id="recTime" hidden></div>
     <footer class="controls">
+      <button type="button" class="zoom" id="zoomBtn" aria-label="Zoom. Pinch, or tap for 2×">1×</button>
       <div class="row">
         <button type="button" class="side" id="voiceBtn" aria-label="Tap to mute video; hold for a voice note">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path class="slash" d="M4 4l16 16"/></svg>

@@ -9,11 +9,15 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const VIDEO_MAX = 10_000, VOICE_MAX = 60_000, HOLD = 280;
 const PHOTO_SIDE = 1600, PHOTO_Q = 0.82;
 const VIDEO_BPS = 1_200_000, AUDIO_BPS = 64_000, VOICE_BPS = 32_000;
+const VIDEO_SIDE = 1280;      // recorded video's long side; the camera itself runs at 1080p for sharper photos and zoom
+const DIGITAL_ZOOM_MAX = 3;   // past this a crop of a 1080p frame gets soft
 const EMOJI = ["❤️", "😂", "😮", "😢", "🔥", "👏"];
 
 let feed = { me: {}, members: [], posts: [], admin: false };
 let stream = null, facing = localStorage.getItem("dropin.facing") === "user" ? "user" : "environment";
-let muted = false;   // video sound off: tap the mic. Not remembered, so it never stays off by surprise.
+let muted = false;
+let flashOn = false;  // off each time the app opens, like mute
+let zoom = 1;         // 1 = no zoom; camera zoom where the phone offers it, else a crop   // video sound off: tap the mic. Not remembered, so it never stays off by surprise.
 
 // A small buzz where the phone allows it (Android; iPhones ignore this).
 const buzz = (ms = 12) => { try { navigator.vibrate?.(ms); } catch { /* not allowed */ } };
@@ -44,7 +48,7 @@ async function refresh() {
 
 async function startCamera() {
   stopCamera();
-  const video = { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
+  const video = { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } };
   try { stream = await navigator.mediaDevices.getUserMedia({ video, audio: { echoCancellation: true, noiseSuppression: true } }); }
   catch {
     try { stream = await navigator.mediaDevices.getUserMedia({ video }); }
@@ -55,7 +59,88 @@ async function startCamera() {
   v.srcObject = stream;
   v.classList.toggle("mirror", facing === "user");
   v.play().catch(() => {});
+  setZoom(1, false);
 }
+
+// ---------- zoom ----------
+// Pinch the viewfinder, or tap the 1× button for 2× and back. Where the phone
+// lets a web app zoom the camera itself (Android Chrome), that's used: real
+// sensor zoom, and the right lens. Elsewhere (iPhone) it's a crop of the 1080p
+// frame, shown by scaling the preview and applied to the photo or video.
+const camTrack = () => stream?.getVideoTracks()[0];
+function hwZoom() {
+  const c = camTrack()?.getCapabilities?.().zoom;
+  return c && c.max > c.min ? c : null;
+}
+const zoomMax = () => hwZoom()?.max ?? DIGITAL_ZOOM_MAX;
+const zoomMin = () => Math.max(1, hwZoom()?.min ?? 1);
+const digitalZoom = () => (hwZoom() ? 1 : zoom);
+
+let zoomApplying = null, zoomWanted = null;
+function setZoom(z, show = true) {
+  zoom = Math.min(zoomMax(), Math.max(zoomMin(), z));
+  const hw = hwZoom();
+  if (hw) {
+    // Camera zoom: send the latest value once the previous one has landed.
+    zoomWanted = zoom;
+    if (!zoomApplying) {
+      const go = () => {
+        const want = zoomWanted; zoomWanted = null;
+        zoomApplying = camTrack()?.applyConstraints({ advanced: [{ zoom: want }] }).catch(() => {})
+          .finally(() => { zoomApplying = null; if (zoomWanted != null) go(); });
+      };
+      go();
+    }
+  }
+  const v = $("#viewfinder");
+  const d = digitalZoom();
+  v.style.transform = `scale(${facing === "user" ? -d : d}, ${d})`;
+  const label = `${zoom < 10 ? zoom.toFixed(zoom % 1 ? 1 : 0) : Math.round(zoom)}×`;
+  $("#zoomBtn").textContent = label;
+  $("#zoomBtn").classList.toggle("on", zoom > 1.01);
+  if (show && zoom > 1.01) $("#zoomBtn").setAttribute("aria-label", `Zoom ${label}. Tap to reset`);
+}
+$("#zoomBtn").addEventListener("click", () => setZoom(zoom > 1.01 ? 1 : 2));
+
+// Pinch anywhere on the viewfinder (not on the buttons).
+const pinch = new Map();
+let pinchStart = null;
+const camEl = $("#cam");
+camEl.addEventListener("pointerdown", (e) => {
+  if (e.target.closest("button, label, .sheet, .top, .controls") || !stream) return;
+  pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch.size === 2) pinchStart = { d: spread(), z: zoom };
+});
+camEl.addEventListener("pointermove", (e) => {
+  if (!pinch.has(e.pointerId)) return;
+  pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch.size === 2 && pinchStart?.d) setZoom(pinchStart.z * (spread() / pinchStart.d));
+});
+const pinchEnd = (e) => { pinch.delete(e.pointerId); if (pinch.size < 2) pinchStart = null; };
+camEl.addEventListener("pointerup", pinchEnd);
+camEl.addEventListener("pointercancel", pinchEnd);
+function spread() { const [a, b] = [...pinch.values()]; return Math.hypot(a.x - b.x, a.y - b.y); }
+// Keep the page itself from zooming (that only magnifies the preview, which
+// is what looked grainy; the photo never zoomed).
+document.addEventListener("gesturestart", (e) => e.preventDefault());
+document.addEventListener("dblclick", (e) => e.preventDefault());
+
+// ---------- flash ----------
+// Back camera: the phone's light, where the browser allows it (Android
+// Chrome). Front camera: the screen turns white, like a selfie flash.
+const torchOK = () => !!camTrack()?.getCapabilities?.().torch;
+async function torch(on) { try { await camTrack()?.applyConstraints({ advanced: [{ torch: on }] }); } catch { /* not allowed */ } }
+const flashKind = () => (!flashOn ? "" : torchOK() ? "torch" : facing === "user" ? "screen" : "none");
+function setFlash(on) {
+  flashOn = on;
+  const b = $("#flashBtn");
+  b.classList.toggle("on", on);
+  b.setAttribute("aria-label", on ? "Flash on" : "Flash off");
+  if (on && flashKind() === "none") say("This phone doesn't let web apps use its light. Flash works with the front camera.", { ms: 4500 });
+  else say(on ? "Flash on" : "Flash off");
+}
+$("#flashBtn").addEventListener("click", () => setFlash(!flashOn));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 function stopCamera() { stream?.getTracks().forEach((t) => t.stop()); stream = null; }
 
 function pickType(list) { return list.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || ""; }
@@ -76,31 +161,76 @@ shutter.addEventListener("pointerup", release);
 shutter.addEventListener("pointercancel", release);
 shutter.addEventListener("contextmenu", (e) => e.preventDefault());
 
+let shooting = false;
 async function takePhoto() {
   const v = $("#viewfinder");
-  if (!v.videoWidth) return;
-  const flash = document.createElement("div"); flash.className = "flash"; $("#cam").append(flash); setTimeout(() => flash.remove(), 400);
-  const blob = await toJpeg(v, v.videoWidth, v.videoHeight, facing === "user");
-  send("photo", blob);
+  if (!v.videoWidth || shooting) return;
+  shooting = true;
+  const kind = flashKind();
+  try {
+    if (kind === "torch") { await torch(true); await wait(700); }        // give exposure time to settle
+    else if (kind === "screen") { $("#screenFlash").hidden = false; await wait(350); }
+    const blob = await toJpeg(v, v.videoWidth, v.videoHeight, facing === "user", digitalZoom());
+    const shot = document.createElement("div"); shot.className = "flash"; $("#cam").append(shot); setTimeout(() => shot.remove(), 400);
+    send("photo", blob);
+  } finally {
+    if (kind === "torch") torch(false);
+    $("#screenFlash").hidden = true;
+    shooting = false;
+  }
 }
 
-async function toJpeg(src, w, h, mirror = false) {
-  const s = Math.min(1, PHOTO_SIDE / Math.max(w, h));
+// The centre 1/z of the frame (z = digital zoom), at most PHOTO_SIDE on the long side.
+async function toJpeg(src, w, h, mirror = false, z = 1) {
+  const cw = w / z, ch = h / z;
+  const s = Math.min(1, PHOTO_SIDE / Math.max(cw, ch));
   const c = document.createElement("canvas");
-  c.width = Math.round(w * s); c.height = Math.round(h * s);
+  c.width = Math.round(cw * s); c.height = Math.round(ch * s);
   const g = c.getContext("2d");
+  g.imageSmoothingQuality = "high";
   if (mirror) { g.translate(c.width, 0); g.scale(-1, 1); }
-  g.drawImage(src, 0, 0, c.width, c.height);
+  g.drawImage(src, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, c.width, c.height);
   return new Promise((res) => c.toBlob(res, "image/jpeg", PHOTO_Q));
+}
+
+// Video goes through a canvas: the centre 1/z of the frame (for zoom), at
+// VIDEO_SIDE, so files stay small even though the camera runs at 1080p.
+// Browsers without canvas capture record the camera as it is.
+function videoSource() {
+  const v = $("#viewfinder");
+  const c = document.createElement("canvas");
+  if (!c.captureStream || !v.videoWidth) return { stream: muted ? new MediaStream(stream.getVideoTracks()) : stream, stop() {} };
+  const w = v.videoWidth, h = v.videoHeight;
+  const s = Math.min(1, VIDEO_SIDE / Math.max(w, h));
+  c.width = Math.round(w * s / 2) * 2; c.height = Math.round(h * s / 2) * 2;
+  const g = c.getContext("2d");
+  let on = true;
+  const draw = () => {
+    if (!on) return;
+    const z = digitalZoom(), cw = w / z, ch = h / z;
+    g.drawImage(v, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, c.width, c.height);
+    v.requestVideoFrameCallback ? v.requestVideoFrameCallback(draw) : requestAnimationFrame(draw);
+  };
+  draw();
+  const out = c.captureStream(30);
+  if (!muted) stream.getAudioTracks().forEach((t) => out.addTrack(t));
+  return { stream: out, stop() { on = false; out.getVideoTracks().forEach((t) => t.stop()); } };
 }
 
 function startVideo() {
   holdTimer = null;
   const type = pickType(["video/mp4;codecs=avc1,mp4a", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"]);
-  const src = muted ? new MediaStream(stream.getVideoTracks()) : stream;
-  try { recorder = new MediaRecorder(src, { mimeType: type || undefined, videoBitsPerSecond: VIDEO_BPS, audioBitsPerSecond: AUDIO_BPS }); }
-  catch { recorder = null; say("This browser can't record video."); return; }
-  record(recorder, VIDEO_MAX, shutter, (blob) => send("video", blob));
+  const src = videoSource();
+  try { recorder = new MediaRecorder(src.stream, { mimeType: type || undefined, videoBitsPerSecond: VIDEO_BPS, audioBitsPerSecond: AUDIO_BPS }); }
+  catch { src.stop(); recorder = null; say("This browser can't record video."); return; }
+  const kind = flashKind();
+  if (kind === "torch") torch(true);
+  else if (kind === "screen") $("#ringLight").hidden = false;
+  record(recorder, VIDEO_MAX, shutter, (blob) => send("video", blob), () => {
+    src.stop();
+    if (kind === "torch") torch(false);
+    $("#ringLight").hidden = true;
+  });
 }
 
 // The mic: tap to mute or unmute video sound; hold for a voice note.
@@ -141,7 +271,7 @@ async function startVoice() {
   });
 }
 
-function record(rec, max, button, done) {
+function record(rec, max, button, done, cleanup = () => {}) {
   const chunks = [];
   const started = Date.now();
   const time = $("#recTime");
@@ -156,6 +286,7 @@ function record(rec, max, button, done) {
   const stopAt = setTimeout(() => rec.state === "recording" && rec.stop(), max);
   rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   rec.onstop = () => {
+    cleanup();
     clearInterval(tick); clearTimeout(stopAt);
     button.classList.remove("rec", "on");
     time.hidden = true;
