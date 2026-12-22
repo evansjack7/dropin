@@ -356,6 +356,7 @@ function show() {
     const v = mediaFor(p);
     v.currentTime = 0;
     v.autoplay = true;
+    v.loop = true;   // plays over until you tap past it
     stage.append(v);
     stage.insertAdjacentHTML("beforeend", `<div class="vprog"><i></i></div>`);
     const bar = $(".vprog i", stage);

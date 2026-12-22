@@ -16,7 +16,7 @@ Tapstack before it. The camera is the home screen:
 
 Nothing is reviewed or edited: lift your finger and it's sent, with a few
 seconds to undo. Every drop goes to everyone. The green badge counts new ones;
-tap it for the stack, one drop at a time, full screen (tap right for the next,
+tap it for the stack, one drop at a time, full screen; videos loop (tap right for the next,
 left to go back). Everyone can react (with any emoji: **+** opens the
 phone's emoji keyboard) and comment, and everyone sees the reactions and
 comments. A line at the top says what's happening: sending, sent (with Undo),
