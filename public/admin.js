@@ -41,13 +41,13 @@ async function load() {
     $("#main").innerHTML = `<p class="muted">${e.status === 404 ? "This page is for admins. Add your email to ADMIN_EMAILS in the Worker's settings." : esc(e.message)}</p>`;
     return;
   }
-  const { posts, members, circles } = data;
+  const { posts, members, circles, knocks = [] } = data;
   const inCircles = (email) => circles.filter((c) => c.members.some((m) => m.email === email)).map((c) => c.name);
   $("#main").innerHTML = `
     <h2>Circles <small>${circles.length}</small></h2>
     <p class="note">${circles.length
-      ? "A drop goes to one circle. People see and send only in their circles; in more than one, they pick. Admins can send to any circle."
-      : "No circles yet, so every drop goes to everyone. Once you make one, drops go only to circles, and anyone in none can't send until you add them."}</p>
+      ? "Circles are the guest list: only people in a circle (and admins) can get into dropin. A drop goes to one circle; people in more than one pick. Admins can send to any circle."
+      : "No circles yet, so drops go to everyone and anyone who already uses dropin gets in. Once you make one, only people in a circle (and admins) get in, so add everyone right away."}</p>
     <ul class="circles">${circles.map((c) => `
       <li class="circle" data-circle="${esc(c.id)}">
         <div class="ch"><b>${esc(c.name)}</b><span><button type="button" class="act" data-ren>rename</button><button type="button" class="del" data-delcircle>delete</button></span></div>
@@ -56,7 +56,15 @@ async function load() {
         <form class="add" data-add><input type="email" list="known" placeholder="add by email" aria-label="Add someone to ${esc(c.name)} by email" required><button type="submit" class="act">add</button></form>
       </li>`).join("")}</ul>
     <form class="add" id="newCircle"><input type="text" maxlength="40" placeholder="new circle name" aria-label="New circle name" required><button type="submit" class="act">make circle</button></form>
-    <datalist id="known">${members.map((m) => `<option value="${esc(m.email)}">${esc(m.name)}</option>`).join("")}</datalist>
+    <datalist id="known">${members.map((m) => `<option value="${esc(m.email)}">${esc(m.name)}</option>`).join("")}${knocks.map((k) => `<option value="${esc(k.email)}">turned away</option>`).join("")}</datalist>
+    ${knocks.length ? `
+    <h2>Turned away <small>${knocks.length}</small></h2>
+    <p class="note">Signed in, but not in a circle, so they only saw "not added yet". Add them to a circle to let them in.</p>
+    <ul>${knocks.map((k) => `
+      <li class="member knock" data-knock="${esc(k.email)}">
+        <div>${esc(k.email)}<small>${k.tries} ${k.tries === 1 ? "try" : "tries"} · last ${when(k.last)}</small></div>
+        <span class="kacts">${circles.length ? `<select aria-label="Circle for ${esc(k.email)}">${circles.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select><button type="button" class="act" data-letin>add</button>` : ""}<button type="button" class="del" data-forget>forget</button></span>
+      </li>`).join("")}</ul>` : ""}
 
     <h2>Live drops <small>${posts.length}</small></h2>
     <p class="note">Deleting removes it for everyone, with its file, reactions and comments.</p>
@@ -73,7 +81,7 @@ async function load() {
       </li>`).join("") || `<li class="post muted">Nothing live right now.</li>`}</ul>
 
     <h2>Members <small>${members.length}</small></h2>
-    <p class="note">Removing someone here stops drops going to them. To keep them out, also take their email off the Access application.</p>
+    <p class="note">${circles.length ? "To let someone go, take them out of every circle (or remove them here): they're out at once." : "Removing someone here keeps them out and stops drops going to them."}</p>
     <ul>${members.map((m) => `
       <li class="member" data-email="${esc(m.email)}">
         <div>${esc(m.name || "(no name yet)")}<small>${esc(m.email)} · last here ${when(m.last)}${circles.length ? ` · ${esc(inCircles(m.email).join(", ") || "in no circle")}` : ""}</small></div>
@@ -107,9 +115,16 @@ $("#main").addEventListener("click", async (e) => {
       const id = b.closest("[data-circle]").dataset.circle, email = b.closest("[data-email]").dataset.email;
       await api(`admin/circles/${id}/members/${encodeURIComponent(email)}`, { method: "DELETE" });
       say("Taken out of the circle");
+    } else if (b.matches("[data-letin]")) {
+      const li = b.closest("[data-knock]");
+      await api(`admin/circles/${li.querySelector("select").value}/members/${encodeURIComponent(li.dataset.knock)}`, { method: "PUT" });
+      say("Added: they're in");
+    } else if (b.matches("[data-forget]")) {
+      await api(`admin/knocks/${encodeURIComponent(b.closest("[data-knock]").dataset.knock)}`, { method: "DELETE" });
+      say("Forgotten");
     } else if (b.matches("[data-delm]")) {
       const email = b.closest("[data-email]").dataset.email;
-      if (!confirm(`Remove ${email} from dropin? Also remove them in Access.`)) return;
+      if (!confirm(`Remove ${email} from dropin? They're taken out of every circle and can't get back in until you add them.`)) return;
       await api(`admin/members/${encodeURIComponent(email)}`, { method: "DELETE" });
       say("Removed");
     } else return;

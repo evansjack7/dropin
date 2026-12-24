@@ -28,13 +28,23 @@ async function api(path, opts = {}) {
   const r = await fetch(`/api/${path}`, { credentials: "same-origin", ...opts });
   if (r.status === 401) { location.reload(); throw new Error("signed out"); }
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || `error ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(data.error || `error ${r.status}`), { status: r.status, data });
   return data;
 }
 const postJSON = (path, body, method = "POST") => api(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
+// Signed in, but not in any circle: dropin shows only a note (and no camera).
+let invited = true;
+function notInvited(email) {
+  invited = false;
+  stopCamera();
+  $("#nope").hidden = false;
+  $("#nopeWho").textContent = email || "this email";
+}
 async function refresh() {
-  try { feed = await api("feed"); } catch { return; }
+  try { feed = await api("feed"); }
+  catch (e) { if (e.status === 403 && e.data?.invited === false) notInvited(e.data.email); return; }
+  if (!invited) location.reload();   // just got added: start properly
   const n = feed.posts.filter((p) => p.unseen).length;
   $("#badgeN").textContent = n;
   $("#badge").classList.toggle("has", n > 0);
@@ -844,12 +854,13 @@ if ("serviceWorker" in navigator) {
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { stopCamera(); return; }
   refresh();
-  if ($("#stack").hidden) startCamera();
+  if ($("#stack").hidden && invited) startCamera();
 });
 setInterval(() => { if (!document.hidden) refresh(); }, 30_000);
 
 (async () => {
   await refresh();
+  if (!invited) return;
   if (!feed.me.name) nameSheet(true);
   else sharedIn();
   startCamera();

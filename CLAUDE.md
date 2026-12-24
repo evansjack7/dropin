@@ -9,6 +9,13 @@ Read README.md for what it does and how it's set up.
 - **Ruthlessly simple.** One gesture to send, no editing or review, no
   threads, no profiles, no contact lists. Say no to features that add a
   screen; the camera is the home screen.
+- **Who gets in.** Access (one-time PIN, policy Everyone) only signs people
+  in; `admit()` in the store decides: admins, anyone in a circle, or (only
+  while no circle exists) anyone already in `members`. Everyone else gets
+  403 `{ invited: false }` on every `/api` route and a `knocks` row (pruned
+  after a month) that `/admin` lists. The app shows the "not added yet"
+  screen and never starts the camera. Keep the check before `touch()`, or a
+  turned-away person becomes a member.
 - **Circles.** The admin makes circles on `/admin` (`circles`,
   `circle_members`; members are by email and can be added before they first
   sign in). A post's `audience` is its circle id, or "everyone" for posts

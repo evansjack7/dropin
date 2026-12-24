@@ -8,8 +8,11 @@
 // sees the reactions and comments. Once everyone it went to has seen it, it
 // stays a day for comments, then it's gone. Anything 10 days old goes anyway.
 //
-// Cloudflare Access protects the whole host (the friends' emails are the
-// member list); this Worker checks the Access token itself before any data.
+// Cloudflare Access is the sign-in (anyone can sign in with an emailed code);
+// this Worker checks the Access token itself, then lets in only people the
+// admin has put in a circle, plus admins. Before any circle exists, people
+// who already use dropin still get in. Everyone else gets 403 "not invited"
+// and is noted, so the admin can add them.
 //
 // API (JSON unless noted), all under /api/:
 //   GET    feed                      -> { me, members, circles, circlesOn, posts }
@@ -30,6 +33,7 @@
 //   DELETE admin/circles/<id>        (sent drops keep their recipients)
 //   PUT    admin/circles/<id>/members/<email>   add someone (even before they've signed in)
 //   DELETE admin/circles/<id>/members/<email>
+//   DELETE admin/knocks/<email>       forget someone who was turned away
 //   POST   push          { subscription }
 //   DELETE push          { endpoint }
 
@@ -78,6 +82,7 @@ async function api(request, env, ctx, url, email) {
   const p = url.pathname.slice(5).replace(/\/+$/, "");
   const m = request.method;
   const admin = list(env.ADMIN_EMAILS).includes(email);
+  if (!(await store.admit(email, admin))) return json({ error: "not invited", invited: false, email }, 403);
   await store.touch(email);
 
   if (p === "feed" && m === "GET") return json({ ...(await store.feed(email, admin)), admin });
@@ -171,6 +176,8 @@ async function api(request, env, ctx, url, email) {
       await store.setInCircle(a[1], who, m === "PUT");
       return json({ ok: true });
     }
+    a = p.match(/^admin\/knocks\/([^/]+)$/);
+    if (a && m === "DELETE") { await store.forgetKnock(decodeURIComponent(a[1]).toLowerCase()); return json({ ok: true }); }
     a = p.match(/^admin\/members\/([^/]+)$/);
     if (a && m === "DELETE") {
       const who = decodeURIComponent(a[1]).toLowerCase();
@@ -258,6 +265,7 @@ export class Drops extends DurableObject {
     sql.exec("CREATE TABLE IF NOT EXISTS subs (endpoint TEXT PRIMARY KEY, email TEXT, at INTEGER)");
     sql.exec("CREATE TABLE IF NOT EXISTS circles (id TEXT PRIMARY KEY, name TEXT NOT NULL, created INTEGER)");
     sql.exec("CREATE TABLE IF NOT EXISTS circle_members (circle TEXT, email TEXT, PRIMARY KEY (circle, email))");
+    sql.exec("CREATE TABLE IF NOT EXISTS knocks (email TEXT PRIMARY KEY, first INTEGER, last INTEGER, tries INTEGER)");
   }
   rows(q, ...a) { return this.ctx.storage.sql.exec(q, ...a).toArray(); }
   row(q, ...a) { return this.rows(q, ...a)[0] || null; }
@@ -277,6 +285,23 @@ export class Drops extends DurableObject {
     for (const r of this.rows("SELECT email, name FROM members")) map[r.email] = r.name || r.email.split("@")[0];
     return map;
   }
+
+  // ----- who gets in -----
+  // Admins always; otherwise anyone in a circle. Before the first circle
+  // exists, people already in members (they got in under the old email
+  // list) keep getting in, so making circles is what closes the door.
+  admit(email, admin) {
+    if (admin) return true;
+    const ok = this.circlesOn()
+      ? !!this.row("SELECT 1 AS x FROM circle_members WHERE email = ?", email)
+      : !!this.row("SELECT 1 AS x FROM members WHERE email = ?", email);
+    if (ok) { this.run("DELETE FROM knocks WHERE email = ?", email); return true; }
+    const now = Date.now();
+    this.run("DELETE FROM knocks WHERE last < ?", now - 30 * 24 * 3600 * 1000);   // a month
+    this.run("INSERT INTO knocks (email, first, last, tries) VALUES (?, ?, ?, 1) ON CONFLICT(email) DO UPDATE SET last = excluded.last, tries = tries + 1", email, now, now);
+    return false;
+  }
+  forgetKnock(email) { this.run("DELETE FROM knocks WHERE email = ?", email); }
 
   // ----- circles -----
   circlesOn() { return !!this.row("SELECT 1 AS x FROM circles LIMIT 1"); }
@@ -382,7 +407,8 @@ export class Drops extends DurableObject {
       .map((r) => ({ email: r.email, name: r.name || "", joined: r.joined, last: r.last }));
     const circles = this.circleRows().map((c) => ({ ...c,
       members: this.circleEmails(c.id).sort().map((e) => ({ email: e, name: names[e] || "", joined: e in names })) }));
-    return { posts, members, circles };
+    const knocks = this.rows("SELECT email, first, last, tries FROM knocks ORDER BY last DESC LIMIT 50");
+    return { posts, members, circles, knocks };
   }
   removeComment(id) { this.run("DELETE FROM comments WHERE id = ?", id); }
   // Out of the group: their drops stay until they expire; nothing waits on them.

@@ -54,6 +54,14 @@
     </footer>
   </section>
 
+  <!-- Signed in but not in a circle: nothing else shows. -->
+  <section class="nope" id="nope" hidden>
+    <span class="mark">dropin</span>
+    <p>You're signed in as <b id="nopeWho"></b>, but this email hasn't been added to dropin yet.</p>
+    <p>Ask whoever invited you to add it. This page opens by itself once they do.</p>
+    <p><a href="/cdn-cgi/access/logout">use a different email</a></p>
+  </section>
+
   <!-- The stack: each new drop full screen, tap to go on. -->
   <section id="stack" class="stack" hidden>
     <div class="stage" id="stage"></div>

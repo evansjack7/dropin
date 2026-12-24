@@ -52,3 +52,6 @@ form.add { display: flex; gap: .5rem; margin-top: .6rem; }
 form.add input { flex: 1; min-width: 0; font: inherit; font-size: .9rem; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: .45rem .6rem; }
 .act { font-size: .85rem; text-decoration: underline; text-underline-offset: .2em; white-space: nowrap; }
 #newCircle { margin-bottom: .5rem; }
+.kacts { display: flex; align-items: center; gap: .7rem; }
+.kacts select { font: inherit; font-size: .85rem; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: .3rem .4rem; max-width: 9rem; }
+li.post.muted { display: block; }

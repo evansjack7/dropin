@@ -56,9 +56,11 @@ A Cloudflare Worker at **dropin.unionunion.org**:
 3. **Connect this repo**: Workers & Pages → Create → Import a repository →
    `dropin`, production branch `main`.
 4. **Cloudflare Access** (Zero Trust → Access → Applications → Add → Self-hosted):
-   - Application: `dropin.unionunion.org`, whole host. Policy *Allow*, include
-     *Emails*: your friends' addresses (that list is the group). Session
-     duration: 1 month, so phones don't keep asking.
+   - Application: `dropin.unionunion.org`, whole host, login method
+     **One-time PIN** (an emailed code). Policy *Allow*, include **Everyone**:
+     Access is only the sign-in; dropin itself decides who gets in (the
+     circles on `/admin`, plus admins). Session duration: 1 month, so phones
+     don't keep asking.
    - Its **Application Audience (AUD) tag** goes in `ACCESS_AUD` in
      `wrangler.jsonc` (done).
    - A second application, so phones can fetch the icon and manifest when
@@ -78,12 +80,16 @@ A Cloudflare Worker at **dropin.unionunion.org**:
    them. A secret keeps the emails out of the repo and isn't reset on deploy.
    Admins get **admin** in the settings sheet (tap "dropin"), which opens
    `/admin`: every live drop with who sent it, and delete for drops and
-   comments; members, with remove (it stops drops going to them; also take
-   them off the Access application to keep them out).
-7. **Circles** (optional): on `/admin`, make a circle and add people by
-   email. Until the first circle exists, drops go to everyone; after that
-   they go only to circles, and someone in none can't send until added.
-   Access still decides who can open dropin at all.
+   comments; members, with remove (it takes them out of every circle, so
+   they're out at once).
+7. **Circles = the guest list**: on `/admin`, make a circle and add people
+   by email. Only people in a circle, and admins, get in; anyone else who
+   signs in sees "this email hasn't been added yet" (no camera, no drops,
+   no names) and shows up under **Turned away** on `/admin`, where one tap
+   adds them. Taking someone out of every circle locks them out at once.
+   Before the first circle exists, people who already use dropin still get
+   in (and drops go to everyone), so add everyone to a circle as soon as you
+   make the first one.
 
 ## On a phone
 

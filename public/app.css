@@ -176,3 +176,11 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .seen-line { font: .75rem var(--mono); color: var(--muted); margin: -.4rem 0 1rem; }
 .danger { color: var(--accent); }
 .sheet .rows .circle { text-decoration: none; }
+
+/* not invited */
+.nope { position: fixed; inset: 0; z-index: 50; background: #000; color: #fff; display: grid; place-content: center; gap: 1rem;
+  padding: 2rem max(1.5rem, env(safe-area-inset-left)); text-align: center; max-width: 30rem; margin: 0 auto; }
+.nope .mark { flex: none; font-size: 2rem; margin-bottom: .5rem; }
+.nope p { color: rgba(255,255,255,.8); line-height: 1.5; }
+.nope b { color: #fff; font-weight: 600; overflow-wrap: anywhere; }
+.nope a { color: #fff; }
