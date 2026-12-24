@@ -9,10 +9,15 @@ Read README.md for what it does and how it's set up.
 - **Ruthlessly simple.** One gesture to send, no editing or review, no
   threads, no profiles, no contact lists. Say no to features that add a
   screen; the camera is the home screen.
-- **Everyone.** Every post goes to all members (`audience` is always
-  "everyone"; `recipients` is the members other than the author when it was
-  posted). Admin-made groups may come later: keep the `audience` column so
-  they slot in without a migration.
+- **Circles.** The admin makes circles on `/admin` (`circles`,
+  `circle_members`; members are by email and can be added before they first
+  sign in). A post's `audience` is its circle id, or "everyone" for posts
+  made before any circle existed; `recipients` is the circle's signed-in
+  members other than the author, fixed at posting. Until the first circle
+  exists, everything goes to everyone. People send only to their own
+  circles (the worker checks `sendTo`); admins can send to any. Most people
+  are in one circle, so the camera just shows its name; picking is only for
+  people in several. Don't add per-post recipient picking.
 - **Drops disappear.** Once every recipient has seen a post, `expires` is set
   to a day later; the hourly cron (`sweep`) deletes it, its reactions,
   comments and its R2 file. Anything older than 10 days goes regardless. Don't

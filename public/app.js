@@ -13,7 +13,7 @@ const VIDEO_SIDE = 1280;      // recorded video's long side; the camera itself r
 const DIGITAL_ZOOM_MAX = 3;   // past this a crop of a 1080p frame gets soft
 const EMOJI = ["❤️", "😂", "😮", "😢", "🔥", "👏"];
 
-let feed = { me: {}, members: [], posts: [], admin: false };
+let feed = { me: {}, members: [], posts: [], admin: false, circlesOn: false, circles: [] };
 let stream = null, facing = localStorage.getItem("dropin.facing") === "user" ? "user" : "environment";
 let muted = false;
 let flashOn = false;  // off each time the app opens, like mute
@@ -42,7 +42,42 @@ async function refresh() {
   if ("setAppBadge" in navigator) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
   // Get the first new drop ready before the badge is even tapped.
   if (n && $("#stack").hidden) preload(feed.posts.find((p) => p.unseen));
+  renderTo();
 }
+
+// ---------- circles ----------
+// The admin sets up circles; a drop goes to one. Most people are in one
+// circle, so the camera just says who it goes to. In several, tap to pick
+// (remembered). Before any circle exists, drops go to everyone.
+function toCircle() {
+  if (!feed.circlesOn) return null;
+  const saved = localStorage.getItem("dropin.circle");
+  return feed.circles.find((c) => c.id === saved) || feed.circles.find((c) => c.mine) || feed.circles[0] || null;
+}
+const toName = () => (feed.circlesOn ? toCircle()?.name || "nobody yet" : "everyone");
+function renderTo() {
+  const b = $("#toBtn");
+  b.hidden = !feed.circlesOn;
+  if (!feed.circlesOn) return;
+  const c = toCircle();
+  b.textContent = c ? c.name : "no circle yet";
+  b.classList.toggle("pick", feed.circles.length > 1);
+  b.setAttribute("aria-label", c ? `Drops go to ${c.name}${feed.circles.length > 1 ? ". Tap to change" : ""}` : "You're not in a circle yet");
+}
+$("#toBtn").addEventListener("click", () => {
+  if (!feed.circles.length) return sheet(`<h2>No circle yet</h2><p>You can't send drops until whoever runs dropin adds you to a circle.</p>
+    <div class="btns"><button type="button" data-x>ok</button></div>`, (s) => { $("[data-x]", s).onclick = closeSheet; });
+  const cur = toCircle();
+  sheet(`<h2>Send to</h2><div class="rows">${feed.circles.map((c) => `
+    <button type="button" class="circle${c.id === cur?.id ? " on" : ""}" data-c="${esc(c.id)}">
+      <b>${esc(c.name)}</b><small>${esc(c.members.join(", ") || "nobody has joined yet")}</small></button>`).join("")}</div>`, (s) => {
+    s.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-c]"); if (!b) return;
+      localStorage.setItem("dropin.circle", b.dataset.c);
+      closeSheet(); renderTo(); buzz(); say(`Drops go to ${toName()}`);
+    });
+  });
+});
 
 // ---------- camera ----------
 
@@ -366,8 +401,11 @@ $("#pickPhoto").addEventListener("change", async (e) => {
 
 const WORD = { photo: "photo", video: "video", voice: "voice note", note: "note", song: "song" };
 async function send(kind, blob, fields = {}) {
+  const to = toCircle();
+  if (feed.circlesOn && !to) { say("You're not in a circle yet. Ask whoever runs dropin to add you.", { tone: "error", ms: 6000 }); return; }
   const fd = new FormData();
   fd.set("kind", kind);
+  if (to) fd.set("circle", to.id);
   for (const [k, v] of Object.entries(fields)) fd.set(k, v);
   if (blob) fd.set("file", blob, `drop.${(blob.type.split("/")[1] || "bin").replace("quicktime", "mov")}`);
   say(`Sending your ${WORD[kind]}…`, { tone: "busy", ms: 0 });
@@ -375,7 +413,7 @@ async function send(kind, blob, fields = {}) {
     const { post } = await api("posts", { method: "POST", body: fd });
     const extra = post.song?.added ? ", and added to the playlist" : post.song?.duplicate ? " (already in the playlist)" : "";
     buzz([10, 60, 10]);
-    say(`Sent to everyone${extra}`, {
+    say(`Sent to ${to ? to.name : "everyone"}${extra}`, {
       action: { label: "Undo", run: async () => {
         say("Taking it back…", { tone: "busy", ms: 0 });
         await api(`posts/${post.id}`, { method: "DELETE" }).catch(() => {});
@@ -433,7 +471,7 @@ const noteSheet = (text = "") => sheet(`
 $("#songBtn").addEventListener("click", () => songSheet());
 const songSheet = (link = "") => sheet(`
   <h2>A song</h2>
-  <p>${link ? "It goes to everyone and into this year's SpotBot playlist." : "Paste a Spotify link. It goes to everyone and into this year's SpotBot playlist."}</p>
+  <p>${link ? "" : "Paste a Spotify link. "}It goes to ${esc(toName())} and into this year's SpotBot playlist.</p>
   <input type="url" inputmode="url" placeholder="https://open.spotify.com/track/…" aria-label="Spotify link" value="${esc(link)}">
   <label class="start">start at <input type="text" inputmode="numeric" placeholder="0:00" maxlength="5" aria-label="Start at, minutes and seconds"> <small>optional: the best bit</small></label>
   <div class="btns"><button type="button" class="primary" data-go>send</button><button type="button" data-paste>paste</button><button type="button" data-x>cancel</button></div>`, (s) => {
@@ -491,8 +529,10 @@ async function settings() {
     <div class="rows">
       <div><span>Your name: <b>${esc(feed.me.name || "")}</b></span><button type="button" data-name>change</button></div>
       <div><span>Notifications</span>${pushOn === "unsupported" ? `<span class="msg">add dropin to your home screen first</span>` : `<button type="button" data-push>${pushOn ? "turn off" : "turn on"}</button>`}</div>
-      <div><span>Here: ${feed.members.map(esc).join(", ")}</span></div>
-      <div><span>Drops go to everyone and disappear a day after everyone has seen them, or after 10 days.</span></div>
+      ${feed.circlesOn
+        ? feed.circles.filter((c) => c.mine).map((c) => `<div><span><b>${esc(c.name)}</b>: ${c.members.map(esc).join(", ")}</span></div>`).join("") || `<div><span>You're not in a circle yet.</span></div>`
+        : `<div><span>Here: ${feed.members.map(esc).join(", ")}</span></div>`}
+      <div><span>Drops go to ${feed.circlesOn ? "a circle" : "everyone"} and disappear a day after everyone has seen them, or after 10 days.</span></div>
       ${feed.admin ? `<div><span>Moderation</span><a href="/admin">admin</a></div>` : ""}
       <div><span></span><a href="/cdn-cgi/access/logout">sign out</a></div>
     </div>`, (s) => {
@@ -529,7 +569,7 @@ function show() {
   if (at >= queue.length) return showDone();
   const p = current = queue[at];
   $("#talk").hidden = false;
-  $("#who").innerHTML = `${esc(p.by.mine ? "you" : p.by.name)}<small>${ago(p.created)}</small>`;
+  $("#who").innerHTML = `${esc(p.by.mine ? "you" : p.by.name)}<small>${ago(p.created)}${p.circle && feed.circles.length > 1 ? ` · ${esc(p.circle)}` : ""}</small>`;
   $("#count").textContent = browsing ? "" : `${at + 1} / ${queue.length}`;
 
   if (p.kind === "photo") stage.append(mediaFor(p));

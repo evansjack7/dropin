@@ -1,4 +1,5 @@
-// dropin admin: every live drop, with delete; comments, with delete; members.
+// dropin admin: circles (who can send to and see whom); every live drop,
+// with delete; comments, with delete; members.
 // The API only answers for ADMIN_EMAILS (everyone else gets 404).
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -40,15 +41,30 @@ async function load() {
     $("#main").innerHTML = `<p class="muted">${e.status === 404 ? "This page is for admins. Add your email to ADMIN_EMAILS in the Worker's settings." : esc(e.message)}</p>`;
     return;
   }
-  const { posts, members } = data;
+  const { posts, members, circles } = data;
+  const inCircles = (email) => circles.filter((c) => c.members.some((m) => m.email === email)).map((c) => c.name);
   $("#main").innerHTML = `
+    <h2>Circles <small>${circles.length}</small></h2>
+    <p class="note">${circles.length
+      ? "A drop goes to one circle. People see and send only in their circles; in more than one, they pick. Admins can send to any circle."
+      : "No circles yet, so every drop goes to everyone. Once you make one, drops go only to circles, and anyone in none can't send until you add them."}</p>
+    <ul class="circles">${circles.map((c) => `
+      <li class="circle" data-circle="${esc(c.id)}">
+        <div class="ch"><b>${esc(c.name)}</b><span><button type="button" class="act" data-ren>rename</button><button type="button" class="del" data-delcircle>delete</button></span></div>
+        <ul class="people">${c.members.map((m) => `
+          <li data-email="${esc(m.email)}"><span>${esc(m.name || m.email)}${m.name ? `<small>${esc(m.email)}</small>` : m.joined ? "" : `<small>hasn't opened dropin yet</small>`}</span><button type="button" class="del" data-out>remove</button></li>`).join("") || `<li class="muted">Nobody yet.</li>`}</ul>
+        <form class="add" data-add><input type="email" list="known" placeholder="add by email" aria-label="Add someone to ${esc(c.name)} by email" required><button type="submit" class="act">add</button></form>
+      </li>`).join("")}</ul>
+    <form class="add" id="newCircle"><input type="text" maxlength="40" placeholder="new circle name" aria-label="New circle name" required><button type="submit" class="act">make circle</button></form>
+    <datalist id="known">${members.map((m) => `<option value="${esc(m.email)}">${esc(m.name)}</option>`).join("")}</datalist>
+
     <h2>Live drops <small>${posts.length}</small></h2>
     <p class="note">Deleting removes it for everyone, with its file, reactions and comments.</p>
     <ul>${posts.map((p) => `
       <li class="post" data-id="${esc(p.id)}">
         <div class="thumb">${thumb(p)}</div>
         <div>
-          <div class="who">${esc(p.by.name)}<small>${esc(p.author)}</small></div>
+          <div class="who">${esc(p.by.name)}<small>${esc(p.author)}${p.circle ? ` → ${esc(p.circle)}` : ""}</small></div>
           <div class="what">${what(p)}</div>
           <div class="meta">${when(p.created)} · seen by ${p.seenBy.length}/${p.seenBy.length + p.waitingOn.length}${Object.keys(p.reactions).length ? ` · ${Object.entries(p.reactions).map(([e, w]) => `${esc(e)}${w.length}`).join(" ")}` : ""}</div>
           ${p.comments.length ? `<ul class="comments">${p.comments.map((c) => `<li data-c="${c.id}"><b>${esc(c.name)}</b><span>${esc(c.text)}</span><button type="button" class="del" data-delc>delete</button></li>`).join("")}</ul>` : ""}
@@ -60,7 +76,7 @@ async function load() {
     <p class="note">Removing someone here stops drops going to them. To keep them out, also take their email off the Access application.</p>
     <ul>${members.map((m) => `
       <li class="member" data-email="${esc(m.email)}">
-        <div>${esc(m.name || "(no name yet)")}<small>${esc(m.email)} · last here ${when(m.last)}</small></div>
+        <div>${esc(m.name || "(no name yet)")}<small>${esc(m.email)} · last here ${when(m.last)}${circles.length ? ` · ${esc(inCircles(m.email).join(", ") || "in no circle")}` : ""}</small></div>
         <button type="button" class="del" data-delm>remove</button>
       </li>`).join("")}</ul>`;
 }
@@ -77,12 +93,42 @@ $("#main").addEventListener("click", async (e) => {
       if (!confirm("Delete this comment?")) return;
       await api(`admin/comments/${b.closest("[data-c]").dataset.c}`, { method: "DELETE" });
       say("Comment deleted");
+    } else if (b.matches("[data-ren]")) {
+      const li = b.closest("[data-circle]"), name = prompt("New name", li.querySelector("b").textContent);
+      if (!name?.trim()) return;
+      await api(`admin/circles/${li.dataset.circle}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: name.trim() }) });
+      say("Renamed");
+    } else if (b.matches("[data-delcircle]")) {
+      const li = b.closest("[data-circle]");
+      if (!confirm(`Delete the circle “${li.querySelector("b").textContent}”? Drops already sent stay with the people they went to.`)) return;
+      await api(`admin/circles/${li.dataset.circle}`, { method: "DELETE" });
+      say("Circle deleted");
+    } else if (b.matches("[data-out]")) {
+      const id = b.closest("[data-circle]").dataset.circle, email = b.closest("[data-email]").dataset.email;
+      await api(`admin/circles/${id}/members/${encodeURIComponent(email)}`, { method: "DELETE" });
+      say("Taken out of the circle");
     } else if (b.matches("[data-delm]")) {
       const email = b.closest("[data-email]").dataset.email;
       if (!confirm(`Remove ${email} from dropin? Also remove them in Access.`)) return;
       await api(`admin/members/${encodeURIComponent(email)}`, { method: "DELETE" });
       say("Removed");
     } else return;
+    load();
+  } catch (err) { say(err.message); }
+});
+
+$("#main").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target, v = f.querySelector("input").value.trim();
+  if (!v) return;
+  try {
+    if (f.id === "newCircle") {
+      await api("admin/circles", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: v }) });
+      say("Circle made");
+    } else {
+      await api(`admin/circles/${f.closest("[data-circle]").dataset.circle}/members/${encodeURIComponent(v.toLowerCase())}`, { method: "PUT" });
+      say("Added");
+    }
     load();
   } catch (err) { say(err.message); }
 });

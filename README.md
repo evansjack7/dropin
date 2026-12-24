@@ -21,7 +21,8 @@ Tapstack before it. The camera is the home screen:
   autofocus, which web apps can't aim).
 
 Nothing is reviewed or edited: lift your finger and it's sent, with a few
-seconds to undo. Every drop goes to everyone. The green badge counts new ones;
+seconds to undo. Every drop goes to your **circle** (its name is at the top of the
+camera; if you're in more than one, tap it to pick). The green badge counts new ones;
 tap it for the stack, one drop at a time, full screen; videos loop (tap right for the next,
 left to go back). Everyone can react (with any emoji: **+** opens the
 phone's emoji keyboard) and comment, and everyone sees the reactions and
@@ -79,6 +80,10 @@ A Cloudflare Worker at **dropin.unionunion.org**:
    `/admin`: every live drop with who sent it, and delete for drops and
    comments; members, with remove (it stops drops going to them; also take
    them off the Access application to keep them out).
+7. **Circles** (optional): on `/admin`, make a circle and add people by
+   email. Until the first circle exists, drops go to everyone; after that
+   they go only to circles, and someone in none can't send until added.
+   Access still decides who can open dropin at all.
 
 ## On a phone
 

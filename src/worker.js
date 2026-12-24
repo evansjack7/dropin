@@ -1,6 +1,9 @@
 // dropin: a small "I'm thinking of you" app for a group of friends.
 //
-// A post (photo, 10-second video, voice note, note or song) goes to everyone.
+// A post (photo, 10-second video, voice note, note or song) goes to a circle:
+// a group the admin sets up. Most people are in one circle; someone in
+// several picks one when sending. Until the admin makes the first circle,
+// everything goes to everyone. Admins can send to any circle.
 // Each person sees it once, full screen, and can react or comment; everyone
 // sees the reactions and comments. Once everyone it went to has seen it, it
 // stays a day for comments, then it's gone. Anything 10 days old goes anyway.
@@ -9,9 +12,9 @@
 // member list); this Worker checks the Access token itself before any data.
 //
 // API (JSON unless noted), all under /api/:
-//   GET    feed                      -> { me, members, posts }
+//   GET    feed                      -> { me, members, circles, circlesOn, posts }
 //   PUT    me            { name }    -> { me }
-//   POST   posts         multipart: kind, text, link, file  -> { post }
+//   POST   posts         multipart: kind, text, link, file, circle  -> { post }
 //   DELETE posts/<id>                (yours, or any if admin)
 //   POST   posts/<id>/seen
 //   POST   posts/<id>/react   { emoji }   toggles yours
@@ -22,6 +25,11 @@
 //   GET    admin                     -> { posts, members }  every live post
 //   DELETE admin/comments/<id>
 //   DELETE admin/members/<email>     (also remove them in Access)
+//   POST   admin/circles   { name }  -> { circle }
+//   PATCH  admin/circles/<id> { name }
+//   DELETE admin/circles/<id>        (sent drops keep their recipients)
+//   PUT    admin/circles/<id>/members/<email>   add someone (even before they've signed in)
+//   DELETE admin/circles/<id>/members/<email>
 //   POST   push          { subscription }
 //   DELETE push          { endpoint }
 
@@ -72,7 +80,7 @@ async function api(request, env, ctx, url, email) {
   const admin = list(env.ADMIN_EMAILS).includes(email);
   await store.touch(email);
 
-  if (p === "feed" && m === "GET") return json({ ...(await store.feed(email)), admin });
+  if (p === "feed" && m === "GET") return json({ ...(await store.feed(email, admin)), admin });
   if (p === "me" && m === "PUT") {
     const b = await body(request);
     return json({ me: await store.setName(email, str(b.name, 40)) });
@@ -83,6 +91,7 @@ async function api(request, env, ctx, url, email) {
     const kind = String(form.get("kind") || "");
     if (!KINDS.includes(kind)) throw httpError(400, "unknown kind");
     const text = str(form.get("text"), kind === "note" ? 1000 : 300);
+    const circle = await store.sendTo(email, String(form.get("circle") || ""), admin);
     const id = newId();
     const post = { id, kind, text, media: null, mime: "", song: null };
 
@@ -104,7 +113,7 @@ async function api(request, env, ctx, url, email) {
       if (start > 0 && start < 1800) post.song.start = start;
     }
 
-    const saved = await store.addPost(email, post);
+    const saved = await store.addPost(email, post, circle);
     ctx.waitUntil(notify(env, store, saved.recipients));
     return json({ post: await store.postFor(email, id) });
   }
@@ -143,6 +152,25 @@ async function api(request, env, ctx, url, email) {
     if (p === "admin" && m === "GET") return json(await store.adminView());
     let a = p.match(/^admin\/comments\/(\d+)$/);
     if (a && m === "DELETE") { await store.removeComment(Number(a[1])); return json({ ok: true }); }
+    if (p === "admin/circles" && m === "POST") {
+      const name = str((await body(request)).name, 40);
+      if (!name) throw httpError(400, "name it");
+      return json({ circle: await store.addCircle(name) });
+    }
+    a = p.match(/^admin\/circles\/([a-z0-9]{8,40})$/);
+    if (a && m === "PATCH") {
+      const name = str((await body(request)).name, 40);
+      if (!name) throw httpError(400, "name it");
+      await store.renameCircle(a[1], name); return json({ ok: true });
+    }
+    if (a && m === "DELETE") { await store.removeCircle(a[1]); return json({ ok: true }); }
+    a = p.match(/^admin\/circles\/([a-z0-9]{8,40})\/members\/([^/]+)$/);
+    if (a && (m === "PUT" || m === "DELETE")) {
+      const who = decodeURIComponent(a[2]).trim().toLowerCase();
+      if (!/^[^\s@/]+@[^\s@/]+$/.test(who)) throw httpError(400, "that's not an email");
+      await store.setInCircle(a[1], who, m === "PUT");
+      return json({ ok: true });
+    }
     a = p.match(/^admin\/members\/([^/]+)$/);
     if (a && m === "DELETE") {
       const who = decodeURIComponent(a[1]).toLowerCase();
@@ -228,6 +256,8 @@ export class Drops extends DurableObject {
     sql.exec("CREATE TABLE IF NOT EXISTS reactions (post TEXT, email TEXT, emoji TEXT, at INTEGER, PRIMARY KEY (post, email, emoji))");
     sql.exec("CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post TEXT, email TEXT, text TEXT, at INTEGER)");
     sql.exec("CREATE TABLE IF NOT EXISTS subs (endpoint TEXT PRIMARY KEY, email TEXT, at INTEGER)");
+    sql.exec("CREATE TABLE IF NOT EXISTS circles (id TEXT PRIMARY KEY, name TEXT NOT NULL, created INTEGER)");
+    sql.exec("CREATE TABLE IF NOT EXISTS circle_members (circle TEXT, email TEXT, PRIMARY KEY (circle, email))");
   }
   rows(q, ...a) { return this.ctx.storage.sql.exec(q, ...a).toArray(); }
   row(q, ...a) { return this.rows(q, ...a)[0] || null; }
@@ -248,12 +278,49 @@ export class Drops extends DurableObject {
     return map;
   }
 
-  addPost(author, post) {
-    const recipients = this.rows("SELECT email FROM members WHERE email != ?", author).map((r) => r.email);
+  // ----- circles -----
+  circlesOn() { return !!this.row("SELECT 1 AS x FROM circles LIMIT 1"); }
+  circleRows() { return this.rows("SELECT id, name FROM circles ORDER BY name COLLATE NOCASE"); }
+  circleEmails(id) { return this.rows("SELECT email FROM circle_members WHERE circle = ?", id).map((r) => r.email); }
+  // Circles someone can send to: their own, or every circle for an admin.
+  sendable(email, admin) {
+    return this.circleRows().filter((c) => admin || this.circleEmails(c.id).includes(email))
+      .map((c) => ({ ...c, mine: this.circleEmails(c.id).includes(email) }));
+  }
+  // Which circle a new post goes to ("" = everyone, before circles exist).
+  sendTo(email, wanted, admin) {
+    if (!this.circlesOn()) return "";
+    const ok = this.sendable(email, admin);
+    if (!ok.length) throw httpError(403, "you're not in a circle yet; ask whoever runs dropin to add you");
+    if (!wanted) { if (ok.length === 1) return ok[0].id; throw httpError(400, "pick a circle"); }
+    if (!ok.some((c) => c.id === wanted)) throw httpError(403, "you can't send to that circle");
+    return wanted;
+  }
+  addCircle(name) {
+    const id = newId();
+    this.run("INSERT INTO circles (id, name, created) VALUES (?, ?, ?)", id, name, Date.now());
+    return { id, name };
+  }
+  renameCircle(id, name) { this.run("UPDATE circles SET name = ? WHERE id = ?", name, id); }
+  removeCircle(id) {
+    this.run("DELETE FROM circles WHERE id = ?", id);
+    this.run("DELETE FROM circle_members WHERE circle = ?", id);
+  }
+  setInCircle(id, email, on) {
+    if (!this.row("SELECT 1 AS x FROM circles WHERE id = ?", id)) throw httpError(404, "no such circle");
+    if (on) this.run("INSERT OR IGNORE INTO circle_members (circle, email) VALUES (?, ?)", id, email);
+    else this.run("DELETE FROM circle_members WHERE circle = ? AND email = ?", id, email);
+  }
+
+  addPost(author, post, circle = "") {
+    // Recipients are fixed when sent. People added to a circle before they
+    // first sign in get drops from then on (nothing waits on them before).
+    const everyone = this.rows("SELECT email FROM members WHERE email != ?", author).map((r) => r.email);
+    const recipients = circle ? everyone.filter((e) => this.circleEmails(circle).includes(e)) : everyone;
     const now = Date.now();
-    this.run(`INSERT INTO posts (id, author, kind, text, media, mime, song, recipients, created, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    this.run(`INSERT INTO posts (id, author, kind, text, media, mime, song, audience, recipients, created, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       post.id, author, post.kind, post.text, post.media, post.mime, post.song ? JSON.stringify(post.song) : null,
-      JSON.stringify(recipients), now, recipients.length ? null : now + LINGER);
+      circle || "everyone", JSON.stringify(recipients), now, recipients.length ? null : now + LINGER);
     return { recipients };
   }
 
@@ -263,7 +330,7 @@ export class Drops extends DurableObject {
       .filter((p) => p.author === email || JSON.parse(p.recipients).includes(email));
   }
 
-  shape(p, email, names) {
+  shape(p, email, names, circles = {}) {
     const recipients = JSON.parse(p.recipients);
     const seen = this.rows("SELECT email FROM seen WHERE post = ?", p.id).map((r) => r.email);
     const reactions = {};
@@ -274,6 +341,7 @@ export class Drops extends DurableObject {
       id: p.id, kind: p.kind, text: p.text || "", mime: p.mime || "",
       media: p.media ? `/api/media/${p.media}` : null, song: p.song ? JSON.parse(p.song) : null,
       by: { name: names[p.author] || p.author, mine: p.author === email }, created: p.created, expires: p.expires,
+      circle: p.audience === "everyone" ? "" : (circles[p.audience] || "a circle that's gone"),
       unseen: p.author !== email && !seen.includes(email),
       seenBy: seen.map((e) => names[e] || e), waitingOn: recipients.filter((e) => !seen.includes(e)).map((e) => names[e] || e),
       reactions,
@@ -282,18 +350,22 @@ export class Drops extends DurableObject {
     };
   }
 
-  feed(email) {
-    const names = this.names();
+  circleNames() { return Object.fromEntries(this.circleRows().map((c) => [c.id, c.name])); }
+  feed(email, admin = false) {
+    const names = this.names(), on = this.circlesOn(), cn = this.circleNames();
+    const circles = on ? this.sendable(email, admin).map((c) => ({ id: c.id, name: c.name, mine: c.mine,
+      members: this.circleEmails(c.id).filter((e) => e in names).map((e) => names[e]).sort() })) : [];
     return {
       me: { email, name: this.nameOf(email) },
       members: Object.values(names).sort(),
-      posts: this.visible(email).map((p) => this.shape(p, email, names)),
+      circlesOn: on, circles,
+      posts: this.visible(email).map((p) => this.shape(p, email, names, cn)),
     };
   }
   postFor(email, id) {
     const p = this.visible(email).find((x) => x.id === id);
     if (!p) throw httpError(404, "gone");
-    return this.shape(p, email, this.names());
+    return this.shape(p, email, this.names(), this.circleNames());
   }
   canSeeMedia(key, email, admin = false) {
     if (admin) return !!this.row("SELECT 1 AS x FROM posts WHERE media = ?", key);
@@ -305,16 +377,19 @@ export class Drops extends DurableObject {
     const names = this.names();
     const now = Date.now();
     const posts = this.rows("SELECT * FROM posts WHERE (expires IS NULL OR expires > ?) AND created > ? ORDER BY created DESC", now, now - BACKSTOP)
-      .map((p) => ({ ...this.shape(p, "", names), author: p.author }));
+      .map((p) => ({ ...this.shape(p, "", names, this.circleNames()), author: p.author }));
     const members = this.rows("SELECT email, name, joined, last FROM members ORDER BY last DESC")
       .map((r) => ({ email: r.email, name: r.name || "", joined: r.joined, last: r.last }));
-    return { posts, members };
+    const circles = this.circleRows().map((c) => ({ ...c,
+      members: this.circleEmails(c.id).sort().map((e) => ({ email: e, name: names[e] || "", joined: e in names })) }));
+    return { posts, members, circles };
   }
   removeComment(id) { this.run("DELETE FROM comments WHERE id = ?", id); }
   // Out of the group: their drops stay until they expire; nothing waits on them.
   removeMember(email) {
     this.run("DELETE FROM members WHERE email = ?", email);
     this.run("DELETE FROM subs WHERE email = ?", email);
+    this.run("DELETE FROM circle_members WHERE email = ?", email);
     for (const p of this.rows("SELECT * FROM posts WHERE expires IS NULL")) {
       const rec = JSON.parse(p.recipients);
       if (!rec.includes(email)) continue;
