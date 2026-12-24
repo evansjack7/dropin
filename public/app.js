@@ -50,8 +50,8 @@ async function refresh() {
   $("#badge").classList.toggle("has", n > 0);
   $("#badge").setAttribute("aria-label", n ? `${n} new drop${n === 1 ? "" : "s"}` : "Recent drops");
   if ("setAppBadge" in navigator) (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
-  // Get the first new drop ready before the badge is even tapped.
-  if (n && $("#stack").hidden) preload(feed.posts.find((p) => p.unseen));
+  // Get every new drop ready before the badge is even tapped.
+  warm(feed.posts.filter((p) => p.unseen));
   renderTo();
 }
 
@@ -606,15 +606,21 @@ function show() {
   $(".tapzone.prev", stage).onclick = () => { if (at > 0) { at--; show(); } };
   $(".tapzone.next", stage).onclick = () => { at++; show(); };
   talk(p);
-  preload(queue[at + 1]);
+  warm(queue.slice(at + 1, at + 4));
   if (p.unseen) postJSON(`posts/${p.id}/seen`, {}).then(({ post }) => { p.unseen = false; Object.assign(p, post); }).catch(() => {});
 }
 
-// The next photo or video starts loading while you look at this one, so a
-// tap forward is instant. One element is kept ready and handed over in show().
-let ready = null;   // { id, el }
+// Every waiting drop starts loading as soon as the app opens (and the next
+// few while you flip), so opening the stack and tapping forward are instant.
+// Photos and videos are kept as ready elements and handed over in show();
+// voice notes, song covers and previews just land in the browser's cache
+// (media is served immutable). Capped so a big backlog can't eat memory.
+const READY_MAX = 15;
+const ready = new Map();   // post id -> element
+const warmed = new Set();  // urls already fetched
 function mediaFor(p) {
-  if (ready?.id === p.id) { const el = ready.el; ready = null; return el; }
+  const el = ready.get(p.id);
+  if (el) { ready.delete(p.id); return el; }
   return makeMedia(p);
 }
 function makeMedia(p) {
@@ -625,10 +631,25 @@ function makeMedia(p) {
   v.load();
   return v;
 }
-function preload(p) {
-  if (!p || !p.media || ready?.id === p.id) return;
-  if (p.kind === "photo" || p.kind === "video") ready = { id: p.id, el: makeMedia(p) };
-  else if (p.kind === "voice") fetch(p.media, { credentials: "same-origin" }).catch(() => {});
+function warm(posts) {
+  const live = new Set(feed.posts.map((p) => p.id));
+  for (const id of ready.keys()) if (!live.has(id)) ready.delete(id);   // expired or deleted
+  for (const p of posts) {
+    if (!p) continue;
+    if ((p.kind === "photo" || p.kind === "video") && p.media) {
+      if (!ready.has(p.id) && ready.size < READY_MAX) ready.set(p.id, makeMedia(p));
+    } else if (p.kind === "voice") fetchOnce(p.media);
+    else if (p.kind === "song") {
+      if (p.song?.image) { const i = new Image(); i.referrerPolicy = "no-referrer"; i.src = p.song.image; }
+      if (p.song?.preview) fetchOnce(p.song.preview, "omit");
+      else loadSpotify().catch(() => {});
+    }
+  }
+}
+function fetchOnce(url, credentials = "same-origin") {
+  if (!url || warmed.has(url)) return;
+  warmed.add(url);
+  fetch(url, { credentials, mode: credentials === "omit" ? "no-cors" : "cors" }).catch(() => warmed.delete(url));
 }
 
 function talk(p) {

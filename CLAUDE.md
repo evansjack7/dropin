@@ -25,6 +25,10 @@ Read README.md for what it does and how it's set up.
   circles (the worker checks `sendTo`); admins can send to any. Most people
   are in one circle, so the camera just shows its name; picking is only for
   people in several. Don't add per-post recipient picking.
+- **No waiting.** `warm()` in `app.js` starts loading every waiting drop as
+  soon as the feed arrives (photos and videos as ready elements, at most 15;
+  voice, song covers and previews into the HTTP cache), and the next three
+  while flipping. Media is served `immutable`, so cached copies are reused.
 - **Drops disappear.** Once every recipient has seen a post, `expires` is set
   to a day later; the hourly cron (`sweep`) deletes it, its reactions,
   comments and its R2 file. Anything older than 10 days goes regardless. Don't
