@@ -154,7 +154,7 @@ async function api(request, env, ctx, url, email) {
 
   if (p === "admin" || p.startsWith("admin/")) {
     if (!admin) return json({ error: "not found" }, 404);
-    if (p === "admin" && m === "GET") return json(await store.adminView());
+    if (p === "admin" && m === "GET") return json({ ...(await store.adminView()), admins: list(env.ADMIN_EMAILS) });
     let a = p.match(/^admin\/comments\/(\d+)$/);
     if (a && m === "DELETE") { await store.removeComment(Number(a[1])); return json({ ok: true }); }
     if (p === "admin/circles" && m === "POST") {

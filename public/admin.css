@@ -55,3 +55,8 @@ form.add input { flex: 1; min-width: 0; font: inherit; font-size: .9rem; color: 
 .kacts { display: flex; align-items: center; gap: .7rem; }
 .kacts select { font: inherit; font-size: .85rem; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: .3rem .4rem; max-width: 9rem; }
 li.post.muted { display: block; }
+h3 { font: .8rem var(--mono); color: var(--muted); font-weight: normal; margin: 1.1rem 0 .4rem; }
+h3 small { margin-left: .4rem; }
+.tags { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .35rem; }
+.tag { font: .74rem var(--mono); border: 1px solid var(--line); border-radius: 99px; padding: .05rem .5rem; }
+.tag.none { color: var(--accent); border-color: currentColor; }

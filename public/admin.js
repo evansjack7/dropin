@@ -41,7 +41,14 @@ async function load() {
     $("#main").innerHTML = `<p class="muted">${e.status === 404 ? "This page is for admins. Add your email to ADMIN_EMAILS in the Worker's settings." : esc(e.message)}</p>`;
     return;
   }
-  const { posts, members, circles, knocks = [] } = data;
+  const { posts, members, circles, knocks = [], admins = [] } = data;
+  // Live drops under their circle, in the circles' order; drops sent before
+  // circles existed ("Everyone") and to deleted circles come last.
+  const order = circles.map((c) => c.name);
+  const byCircle = new Map();
+  for (const p of posts) { if (!byCircle.has(p.circle)) byCircle.set(p.circle, []); byCircle.get(p.circle).push(p); }
+  const rank = (n) => (n === "" ? 1e6 : order.includes(n) ? order.indexOf(n) : 1e5);
+  const groups = [...byCircle].sort((a, b) => rank(a[0]) - rank(b[0]));
   const inCircles = (email) => circles.filter((c) => c.members.some((m) => m.email === email)).map((c) => c.name);
   $("#main").innerHTML = `
     <h2>Circles <small>${circles.length}</small></h2>
@@ -68,23 +75,25 @@ async function load() {
 
     <h2>Live drops <small>${posts.length}</small></h2>
     <p class="note">Deleting removes it for everyone, with its file, reactions and comments.</p>
-    <ul>${posts.map((p) => `
+    ${groups.map(([name, list]) => `${groups.length > 1 || name ? `<h3>${esc(name || "Everyone")} <small>${list.length}</small></h3>` : ""}
+    <ul>${list.map((p) => `
       <li class="post" data-id="${esc(p.id)}">
         <div class="thumb">${thumb(p)}</div>
         <div>
-          <div class="who">${esc(p.by.name)}<small>${esc(p.author)}${p.circle ? ` → ${esc(p.circle)}` : ""}</small></div>
+          <div class="who">${esc(p.by.name)}<small>${esc(p.author)}</small></div>
           <div class="what">${what(p)}</div>
           <div class="meta">${when(p.created)} · seen by ${p.seenBy.length}/${p.seenBy.length + p.waitingOn.length}${Object.keys(p.reactions).length ? ` · ${Object.entries(p.reactions).map(([e, w]) => `${esc(e)}${w.length}`).join(" ")}` : ""}</div>
           ${p.comments.length ? `<ul class="comments">${p.comments.map((c) => `<li data-c="${c.id}"><b>${esc(c.name)}</b><span>${esc(c.text)}</span><button type="button" class="del" data-delc>delete</button></li>`).join("")}</ul>` : ""}
         </div>
         <button type="button" class="del" data-delp>delete</button>
-      </li>`).join("") || `<li class="post muted">Nothing live right now.</li>`}</ul>
+      </li>`).join("")}</ul>`).join("") || `<ul><li class="post muted">Nothing live right now.</li></ul>`}
 
     <h2>Members <small>${members.length}</small></h2>
-    <p class="note">${circles.length ? "To let someone go, take them out of every circle (or remove them here): they're out at once." : "Removing someone here keeps them out and stops drops going to them."}</p>
+    <p class="note">${circles.length ? "Remove takes someone out of every circle too, so they're out at once. To move someone between circles, use the circles above." : "Removing someone here keeps them out and stops drops going to them."}</p>
     <ul>${members.map((m) => `
       <li class="member" data-email="${esc(m.email)}">
-        <div>${esc(m.name || "(no name yet)")}<small>${esc(m.email)} · last here ${when(m.last)}${circles.length ? ` · ${esc(inCircles(m.email).join(", ") || "in no circle")}` : ""}</small></div>
+        <div>${esc(m.name || "(no name yet)")}<small>${esc(m.email)} · last here ${when(m.last)}</small>
+          ${circles.length ? `<span class="tags">${inCircles(m.email).map((n) => `<span class="tag">${esc(n)}</span>`).join("") || (admins.includes(m.email) ? "" : `<span class="tag none">in no circle</span>`)}${admins.includes(m.email) ? `<span class="tag">admin</span>` : ""}</span>` : ""}</div>
         <button type="button" class="del" data-delm>remove</button>
       </li>`).join("")}</ul>`;
 }
@@ -124,7 +133,7 @@ $("#main").addEventListener("click", async (e) => {
       say("Forgotten");
     } else if (b.matches("[data-delm]")) {
       const email = b.closest("[data-email]").dataset.email;
-      if (!confirm(`Remove ${email} from dropin? They're taken out of every circle and can't get back in until you add them.`)) return;
+      if (!confirm(`Remove ${email} from dropin? This also takes them out of every circle they're in, so they can't get back in until you add them to one.`)) return;
       await api(`admin/members/${encodeURIComponent(email)}`, { method: "DELETE" });
       say("Removed");
     } else return;
