@@ -2,10 +2,15 @@
    paper and ink (values from https://unionunion.org/brand/tokens.css, copied
    so the installed app keeps them offline). */
 /* the unionunion title face (copy of unionunion.org/brand/uu-typewriter.woff2) */
+/* body face: Courier Prime (OFL, see unionunion.org/brand/courier-prime-OFL.txt), copied for offline */
+@font-face { font-family: "Courier Prime"; src: url("/courier-prime-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Courier Prime"; src: url("/courier-prime-400-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Courier Prime"; src: url("/courier-prime-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
 @font-face { font-family: "uu Typewriter"; src: url("/uu-typewriter.woff2") format("woff2"); font-display: swap; }
 :root {
-  --paper: #f6f4ef; --ink: #16161a; --muted: #6b6a66; --line: #d9d5cc; --accent: #c2410c;
-  --display: "Iowan Old Style", "Palatino Linotype", Palatino, ui-serif, Georgia, serif;
+  --paper: #f6f4ef; --ink: #1d1b18; --muted: #77736b; --line: #d9d5cc; --accent: #a8493d; --accent-dark: #8e3b30;
+  --type: "Courier Prime", "Courier New", Courier, monospace;
+  --display: var(--type);
   --body: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --title: "uu Typewriter", "Courier New", Courier, monospace;
@@ -14,7 +19,7 @@
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --paper: #121214; --ink: #ecebe6; --muted: #9a9892; --line: #2c2c30; --accent: #fb923c; }
+  :root { --paper: #151821; --ink: #e9e5da; --muted: #8f8b82; --line: #2e323d; --accent: #d8735f; --accent-dark: #c4604d; }
 }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
@@ -165,7 +170,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .emoji-grid button:active { background: var(--line); }
 .sheet .btns { display: flex; gap: .6rem; align-items: center; margin-top: .9rem; }
 .sheet .btns button { min-height: 2.75rem; padding: 0 1.1rem; border: 1px solid var(--line); border-radius: 4px; }
-.sheet .btns .primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.sheet .btns .primary { background: var(--accent); color: var(--paper); border-color: var(--accent); }
 .sheet .btns .msg { font-size: .82rem; color: var(--muted); }
 .sheet .rows { border-top: 1px solid var(--line); }
 .sheet .rows > div { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .85rem 0; border-bottom: 1px solid var(--line); }
@@ -175,9 +180,11 @@ button { background: none; border: 0; padding: 0; cursor: pointer; }
 .comments li time { font: .72rem var(--mono); color: var(--muted); margin-left: .35rem; }
 .comment-form { display: flex; gap: .5rem; }
 .comment-form input { flex: 1; }
-.comment-form button { padding: 0 1rem; border-radius: 4px; background: var(--ink); color: var(--paper); }
+.comment-form button { padding: 0 1rem; border-radius: 4px; background: var(--accent); color: var(--paper); }
 .seen-line { font: .75rem var(--mono); color: var(--muted); margin: -.4rem 0 1rem; }
 .danger { color: var(--accent); }
+/* paper surfaces are set in type, like the rest of unionunion; the camera's glass keeps the system face */
+.sheet, .nope { font-family: var(--type); }
 .sheet .rows .circle { text-decoration: none; }
 
 /* not invited */
