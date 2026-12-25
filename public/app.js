@@ -105,6 +105,18 @@ async function startCamera() {
   v.classList.toggle("mirror", facing === "user");
   v.play().catch(() => {});
   setZoom(1, false);
+  keepFocused();
+}
+
+// Continuous autofocus, exposure and white balance, where the phone lets a
+// web app choose (Android Chrome). Elsewhere the camera's own auto modes run.
+function keepFocused() {
+  const c = camTrack()?.getCapabilities?.() || {};
+  const want = {};
+  if ((c.focusMode || []).includes("continuous")) want.focusMode = "continuous";
+  if ((c.exposureMode || []).includes("continuous")) want.exposureMode = "continuous";
+  if ((c.whiteBalanceMode || []).includes("continuous")) want.whiteBalanceMode = "continuous";
+  if (Object.keys(want).length) camTrack().applyConstraints({ advanced: [want] }).catch(() => {});
 }
 
 // ---------- zoom ----------
@@ -265,7 +277,9 @@ async function takePhoto() {
   try {
     if (kind === "torch") { await torch(true); await wait(700); }        // give exposure time to settle
     else if (kind === "screen") { $("#screenFlash").hidden = false; await wait(350); }
-    const blob = await toJpeg(v, v.videoWidth, v.videoHeight, facing === "user", digitalZoom());
+    const { src, w, h } = await bestStill(v);
+    const blob = await toJpeg(src, w, h, facing === "user", digitalZoom(), true);
+    src.close?.();
     const shot = document.createElement("div"); shot.className = "flash"; $("#cam").append(shot); setTimeout(() => shot.remove(), 400);
     send("photo", blob);
   } finally {
@@ -275,8 +289,75 @@ async function takePhoto() {
   }
 }
 
+// The best still the phone will give. Where the browser has ImageCapture
+// (Android Chrome), a real photo through the camera's still pipeline: full
+// sensor detail and the phone's own processing. Elsewhere (iPhone), the
+// sharpest of a few video frames, which cuts hand-shake blur.
+async function bestStill(v) {
+  const track = camTrack();
+  if (window.ImageCapture && track) {
+    try {
+      const blob = await Promise.race([new ImageCapture(track).takePhoto(), wait(2500).then(() => null)]);
+      if (blob) {
+        const bmp = await createImageBitmap(blob);
+        // A still at a different aspect than the preview would crop oddly; use the frame then.
+        if (Math.abs(bmp.width / bmp.height - v.videoWidth / v.videoHeight) < 0.02) return { src: bmp, w: bmp.width, h: bmp.height };
+        bmp.close();
+      }
+    } catch { /* not allowed on this camera: fall through */ }
+  }
+  return sharpestFrame(v);
+}
+
+// Up to 4 frames over ~150 ms; keep the one with the most edge detail
+// (variance of a small Laplacian over a 160px-wide grey copy).
+async function sharpestFrame(v) {
+  const w = v.videoWidth, h = v.videoHeight;
+  const tw = 160, th = Math.max(1, Math.round(160 * h / w));
+  const probe = document.createElement("canvas"); probe.width = tw; probe.height = th;
+  const pg = probe.getContext("2d", { willReadFrequently: true });
+  let best = null, bestScore = -1;
+  for (let i = 0; i < 4; i++) {
+    if (i) await nextFrame(v);
+    const frame = document.createElement("canvas"); frame.width = w; frame.height = h;
+    frame.getContext("2d").drawImage(v, 0, 0, w, h);
+    pg.drawImage(frame, 0, 0, tw, th);
+    const score = sharpness(pg.getImageData(0, 0, tw, th));
+    if (score > bestScore) { bestScore = score; best = frame; }
+  }
+  return { src: best, w, h };
+}
+const nextFrame = (v) => new Promise((res) => (v.requestVideoFrameCallback ? v.requestVideoFrameCallback(() => res()) : setTimeout(res, 40)));
+function sharpness({ data, width, height }) {
+  const g = new Float32Array(width * height);
+  for (let i = 0; i < g.length; i++) g[i] = data[i * 4] * 0.3 + data[i * 4 + 1] * 0.59 + data[i * 4 + 2] * 0.11;
+  let sum = 0, sq = 0, n = 0;
+  for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) {
+    const i = y * width + x;
+    const l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - width] - g[i + width];
+    sum += l; sq += l * l; n++;
+  }
+  return n ? sq / n - (sum / n) ** 2 : 0;
+}
+
+// A dark shot gets its shadows and midtones lifted (a gamma curve that maps
+// the average brightness toward 0.42); highlights stay put. Normal shots are
+// left alone.
+function liftIfDark(g, w, h) {
+  const img = g.getImageData(0, 0, w, h), d = img.data;
+  let sum = 0, n = 0;
+  for (let i = 0; i < d.length; i += 64) { sum += d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; n++; }
+  const mean = sum / n / 255;
+  if (!(mean > 0.03 && mean < 0.32)) return;
+  const gamma = Math.max(0.55, Math.log(0.42) / Math.log(mean));
+  const lut = new Uint8ClampedArray(256);
+  for (let i = 0; i < 256; i++) lut[i] = 255 * Math.pow(i / 255, gamma);
+  for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+  g.putImageData(img, 0, 0);
+}
+
 // The centre 1/z of the frame (z = digital zoom), at most PHOTO_SIDE on the long side.
-async function toJpeg(src, w, h, mirror = false, z = 1) {
+async function toJpeg(src, w, h, mirror = false, z = 1, lift = false) {
   const cw = w / z, ch = h / z;
   const s = Math.min(1, PHOTO_SIDE / Math.max(cw, ch));
   const c = document.createElement("canvas");
@@ -285,6 +366,8 @@ async function toJpeg(src, w, h, mirror = false, z = 1) {
   g.imageSmoothingQuality = "high";
   if (mirror) { g.translate(c.width, 0); g.scale(-1, 1); }
   g.drawImage(src, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, c.width, c.height);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  if (lift) liftIfDark(g, c.width, c.height);   // camera shots only, never a picked photo
   return new Promise((res) => c.toBlob(res, "image/jpeg", PHOTO_Q));
 }
 

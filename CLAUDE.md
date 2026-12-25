@@ -40,6 +40,11 @@ Read README.md for what it does and how it's set up.
 - **Small files at the source**: photos ≤ 1600 px JPEG, video ~720p at
   1.2 Mbit/s and 10 s max, voice 32 kbit/s, uploads ≤ 12 MB. Keep it that way
   rather than adding server-side transcoding.
+- **Camera stills**: `bestStill()` uses `ImageCapture.takePhoto()` where the
+  browser has it (Android; the camera's own still pipeline), else the
+  sharpest of four video frames (iPhone). `keepFocused()` asks for continuous
+  focus, exposure and white balance where allowed. Dark camera shots get a
+  gentle shadow lift (`liftIfDark`); photos picked from the library never do.
 - **Songs go through spot** (service binding `SPOT` → `SpotAPI`). If spot
   fails, the post still goes out without being added to the playlist.
 - **Push** is VAPID with no payload: the service worker fetches `/api/feed`
