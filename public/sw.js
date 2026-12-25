@@ -3,8 +3,8 @@
  * - Push: the server sends an empty push; this asks /api/feed what's new and
  *   shows one notification (replacing the last), plus the app badge.
  * Never caches /api. Bump CACHE when the shell files change. */
-const CACHE = "dropin-v11";
-const SHELL = ["/", "/app.js", "/app.css", "/pwa/icon.svg"];
+const CACHE = "dropin-v12";
+const SHELL = ["/", "/app.js", "/app.css", "/pwa/icon.svg", "/uu-typewriter.woff2"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {}));

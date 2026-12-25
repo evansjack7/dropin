@@ -1,9 +1,12 @@
 /* dropin admin: unionunion paper and ink, one column. */
+/* the unionunion title face (copy of unionunion.org/brand/uu-typewriter.woff2) */
+@font-face { font-family: "uu Typewriter"; src: url("/uu-typewriter.woff2") format("woff2"); font-display: swap; }
 :root {
   --paper: #f6f4ef; --ink: #16161a; --muted: #6b6a66; --line: #d9d5cc; --accent: #c2410c;
   --display: "Iowan Old Style", "Palatino Linotype", Palatino, ui-serif, Georgia, serif;
   --body: system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --title: "uu Typewriter", "Courier New", Courier, monospace;
 }
 @media (prefers-color-scheme: dark) {
   :root { --paper: #121214; --ink: #ecebe6; --muted: #9a9892; --line: #2c2c30; --accent: #fb923c; }
@@ -13,7 +16,7 @@ body { background: var(--paper); color: var(--ink); font: 16px/1.5 var(--body); 
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 a { color: inherit; }
 header { display: flex; align-items: baseline; gap: .75rem; padding: .5rem 0 1.5rem; }
-.mark { font: 1.6rem var(--display); text-decoration: none; }
+.mark { font: 1.6rem var(--title); text-decoration: none; }
 header span { font: .8rem var(--mono); color: var(--muted); }
 h2 { font: normal 1.25rem var(--display); margin: 1.75rem 0 .5rem; display: flex; justify-content: space-between; align-items: baseline; }
 h2 small { font: .8rem var(--mono); color: var(--muted); }
