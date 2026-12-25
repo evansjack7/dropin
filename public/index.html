@@ -11,6 +11,8 @@
   <link rel="manifest" href="/pwa/manifest.webmanifest" crossorigin="use-credentials">
   <link rel="icon" href="/pwa/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png">
+  <!-- the shared unionunion light/dark choice (cookie uu-theme, set by the toggle on unionunion pages); read inline so it works offline -->
+  <script>(function(){var m=document.cookie.match(/(?:^|;\s*)uu-theme=(dark|light)/);if(m)document.documentElement.setAttribute("data-theme",m[1]);})();</script>
   <link rel="stylesheet" href="/app.css">
 </head>
 <body>

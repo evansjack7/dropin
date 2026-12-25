@@ -18,8 +18,10 @@
   --glass: rgba(255, 255, 255, .14);
   color-scheme: dark;
 }
+/* dark follows the shared unionunion theme choice (cookie uu-theme), or the system when nothing was chosen */
+:root[data-theme="dark"] { --paper: #151821; --ink: #e9e5da; --muted: #8f8b82; --line: #2e323d; --accent: #d8735f; --accent-dark: #c4604d; }
 @media (prefers-color-scheme: dark) {
-  :root { --paper: #151821; --ink: #e9e5da; --muted: #8f8b82; --line: #2e323d; --accent: #d8735f; --accent-dark: #c4604d; }
+  :root:not([data-theme="light"]) { --paper: #151821; --ink: #e9e5da; --muted: #8f8b82; --line: #2e323d; --accent: #d8735f; --accent-dark: #c4604d; }
 }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }

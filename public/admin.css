@@ -13,8 +13,11 @@
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --title: "uu Typewriter", "Courier New", Courier, monospace;
 }
+/* dark follows the shared unionunion theme choice (cookie uu-theme), or the system when nothing was chosen */
+:root[data-theme="dark"] { --paper: #151821; --ink: #e9e5da; --muted: #8f8b82; --line: #2e323d; --accent: #d8735f; --accent-dark: #c4604d; color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
 @media (prefers-color-scheme: dark) {
-  :root { --paper: #151821; --ink: #e9e5da; --muted: #8f8b82; --line: #2e323d; --accent: #d8735f; --accent-dark: #c4604d; }
+  :root:not([data-theme="light"]) { --paper: #151821; --ink: #e9e5da; --muted: #8f8b82; --line: #2e323d; --accent: #d8735f; --accent-dark: #c4604d; }
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { background: var(--paper); color: var(--ink); font: 16px/1.5 var(--body); padding: max(1rem, env(safe-area-inset-top)) 1.25rem 4rem; max-width: 44rem; margin: 0 auto; }
@@ -69,3 +72,8 @@ h3 small { margin-left: .4rem; }
 .tags { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .35rem; }
 .tag { font: .74rem var(--mono); border: 1px solid var(--line); border-radius: 99px; padding: .05rem .5rem; }
 .tag.none { color: var(--accent); border-color: currentColor; }
+
+/* footer: the way back, and the shared light/dark switch (unionunion.org/brand/theme.js adds it) */
+footer { display: flex; align-items: center; gap: .6rem; margin-top: 3rem; font-size: .78rem; color: var(--muted); }
+.uu-theme { margin-left: auto; font: inherit; color: var(--muted); background: none; border: 1px solid var(--line); border-radius: 3px; padding: .2em .7em; cursor: pointer; }
+.uu-theme:hover { color: var(--ink); border-color: var(--muted); }
